@@ -1,11 +1,12 @@
 """The wave among pillars that stand on the ground, each of its own height: what each scatters is what the others meet.
 
 The plane's method (arrangement.py) once for every mode of the vertical: between pillars the modes do not mix, at a
-pillar they do. Exact, for any heights, as long as no pillar reaches into the circle around another."""
+pillar they do. Exact, for any heights, as long as no pillar reaches into the circle around another. The equation of
+all pillars together is solved by m00nny_utils.blocks (vector instructions, or a card: M00NNY_DEVICE=opencl or cuda)."""
 import numpy as np
-from scipy.sparse import csr_array
-from scipy.sparse.linalg import LinearOperator, gmres
 from scipy.special import hankel1e, jve
+
+from m00nny_utils.blocks.solver import Blocks, solve
 
 from .pillar import REACH
 
@@ -13,7 +14,7 @@ from .pillar import REACH
 class StandingWave:
     """places, the Pillar of each kind (places.size says which), and the azimuth (radians) the wave goes toward."""
 
-    def __init__(self, places, pillars, angle=0.0, tolerance=1e-8):
+    def __init__(self, places, pillars, angle=0.0, tolerance=1e-8, threads=1):
         self.places, self.pillars, self.angle = places, pillars, angle
         _first = pillars[0]
         self.vertical, self.m, self.along, self.rise = _first.vertical, _first.m, _first.along, _first.rise
@@ -30,28 +31,27 @@ class StandingWave:
         self._turn = np.exp(-1j * np.outer(places.turn, self.m))   # from a pillar's own axes to the plane's
         _shift = np.exp(1j * self.along * np.real(np.conj(np.exp(1j * angle)) * _z))
         self.plane = _shift[:, None] * 1j ** (self.m % 4) * np.exp(-1j * self.m * angle)
-        _parts = [_p.scatter() for _p in pillars]
-        self._t = [_t[:, :, :_kept].reshape(_all * _q, -1) for _t, _ in _parts]
-        self._base = [_b for _, _b in _parts]
-        _own = self._each(lambda _i, _here: np.einsum("pab,jb->jpa", self._base[_i], self.plane[_here] * np.conj(self._turn[_here])))
-        self.met, self.rounds, self.left = np.zeros((_n, _kept, _q), complex), 0, 0.0
+        # a round pillar keeps the orders apart: a small matrix for each, instead of a large one for all
+        self._round = all(hasattr(_p, "by_order") for _p in pillars)
+        if self._round:
+            _parts = [_p.by_order() for _p in pillars]
+            self._t, self._base = np.stack([_t for _t, _ in _parts]), [_b for _, _b in _parts]
+        else:
+            _parts = [_p.scatter() for _p in pillars]
+            self._t = [_t[:, :, :_kept].reshape(_all * _q, -1) for _t, _ in _parts]
+            self._base = [_b for _, _b in _parts]
+        _own = self._each(lambda _i, _here: self._lone(_i, self.plane[_here] * np.conj(self._turn[_here])))
+        self.met, self.how = np.zeros((_n, _kept, _q), complex), None
         if _n > 1 and _kept:
-            self._between = self._couple(_d, _radius)
-            _right = self._meet(_own[:, :_kept]).ravel()
+            _between = self._couple(_d, _radius)
+            self.met, self.how = solve([_between, self._scatterers()], _between @ _own[:, :_kept].ravel(), tolerance=tolerance, threads=threads)
+            self.met = self.met.reshape(_n, _kept, _q)
+        self.out = _own + (self._scatter(self.met) if _kept else 0)
 
-            def step(met):
-                _met = met.reshape(_n, _kept, _q)
-                return met.ravel() - self._meet(self._scatter(_met, _kept)).ravel()
-
-            def count(_):
-                self.rounds += 1
-
-            _size = _right.size
-            _met, _ = gmres(LinearOperator((_size, _size), matvec=step, dtype=complex), _right, rtol=tolerance,
-                            restart=400, maxiter=3, callback=count, callback_type="pr_norm")
-            self.left = float(np.linalg.norm(step(_met) - _right) / np.linalg.norm(_right))
-            self.met = _met.reshape(_n, _kept, _q)
-        self.out = _own + (self._scatter(self.met, _all) if _kept else 0)
+    def _lone(self, kind, plane):
+        """What a pillar of this kind makes of the wave from above alone: [place, mode, order]."""
+        _base = self._base[kind]
+        return np.einsum("ap,ja->jpa", _base, plane) if self._round else np.einsum("pab,jb->jpa", _base, plane)
 
     def _each(self, make):
         _ret = np.zeros((len(self.places), len(self.outside.gamma), len(self.m)), complex)
@@ -61,43 +61,59 @@ class StandingWave:
                 _ret[_here] = make(_i, _here) * self._turn[_here][:, None]
         return _ret
 
-    def _scatter(self, met, modes):
-        _ret = np.empty((len(met), modes, len(self.m)), complex)
-        _q = len(self.m)
-        for _i, _t in enumerate(self._t):
-            _here = np.flatnonzero(self.places.size == _i)
-            if len(_here):
-                _own = (met[_here] * np.conj(self._turn[_here])[:, None]).reshape(len(_here), -1)
-                _ret[_here] = (_own @ _t[:modes * _q].T).reshape(len(_here), modes, _q) * self._turn[_here][:, None]
-        return _ret
+    def _scatter(self, met):
+        """What the pillars make of what they meet, in every mode."""
+        _turned = met * np.conj(self._turn)[:, None]
+        if self._round:
+            return self._each(lambda _i, _here: np.einsum("apk,jka->jpa", self._t[_i][np.abs(self.m)], _turned[_here]))
+        return self._each(lambda _i, _here: (_turned[_here].reshape(len(_here), -1) @ self._t[_i].T).reshape(
+            len(_here), -1, len(self.m)))
+
+    def _scatterers(self):
+        """The same as a matrix, in the kept modes alone. A number's place: pillar, mode, order."""
+        _n, _kept, _q = self.met.shape
+        _start = np.arange(_n) * _kept * _q
+        if self._round:         # order and its opposite scatter alike
+            _orders = np.arange(_q)
+            _bank = self._t[:, :, :_kept].reshape(-1, _kept, _kept)
+            _place = (_start[:, None] + _orders).ravel()
+            _kind = (self.places.size[:, None] * self._t.shape[1] + np.abs(self.m)).ravel()
+            return Blocks(_bank, np.stack([_place, _place, _kind], axis=1), (_n * _kept * _q,) * 2, _q, _q)
+        _kinds, _first, _kind = np.unique(np.stack([self.places.size, self.places.turn], axis=1), axis=0,
+                                          return_index=True, return_inverse=True)
+        _bank = []
+        for _i in _first:
+            _turn = np.tile(self._turn[_i], _kept)
+            _bank.append(_turn[:, None] * self._t[self.places.size[_i]][:_kept * _q] * np.conj(_turn))
+        return Blocks(np.stack(_bank), np.stack([_start, _start, _kind.ravel()], axis=1), (_n * _kept * _q,) * 2)
 
     def _couple(self, d, radius):
-        """For each kept mode: the outgoing order b of place l as an incident order a at place j, both over their size at R."""
-        _n, _q = len(d), len(self.m)
-        _far, _angle = np.abs(d) + np.eye(_n), np.angle(d)
-        _r = radius[self.places.size]
-        _ret = []
-        _orders = np.arange(-2 * self.m[-1], 2 * self.m[-1] + 1)
-        for _p in range(self.kept):
+        """What leaves order b of one place as what comes in at order a of another, for each kept mode, as a matrix; both
+        over their size at R. Two pairs that stand alike share their block: a lattice has few."""
+        _n, _kept, _q = self.met.shape
+        _most, _r = int(self.m[-1]), radius[self.places.size]
+        _j, _l = np.nonzero(~np.eye(_n, dtype=bool))
+        _alike = np.stack([np.round(d[_j, _l].real, 9), np.round(d[_j, _l].imag, 9), _r[_j], _r[_l]], axis=1) + 0.0
+        _, _first, _pair = np.unique(_alike, axis=0, return_index=True, return_inverse=True)
+        _pair, _apart = _pair.ravel(), d[_j[_first], _l[_first]]
+        _to, _from, _far, _angle = _r[_j[_first]], _r[_l[_first]], np.abs(_apart), np.angle(_apart)
+        _orders = np.arange(-2 * _most, 2 * _most + 1)
+        _pick = self.m[None, :] - self.m[:, None] + 2 * _most
+        _spin = np.exp(1j * _orders[:, None] * _angle)
+        _bank, _entries, _made = [], [], 0
+        for _p in range(_kept):
             _g = self.outside.gamma[_p]
-            _j, _l = np.nonzero((_g.imag * (_far - _r[:, None] - _r[None, :]) < REACH) & ~np.eye(_n, dtype=bool))
-            _h = hankel1e(_orders[:, None], _g * _far[_j, _l]) * np.exp(1j * _orders[:, None] * _angle[_j, _l])
-            _h *= np.exp(1j * _g * (_far[_j, _l] - _r[_l]) + _g.imag * _r[_j])
-            _pick = self.m[None, :] - self.m[:, None] + 2 * self.m[-1]
-            _block = _h[_pick] * jve(self.m[:, None], _g * _r)[:, None, _j] / hankel1e(self.m[:, None], _g * _r)[None, :, _l]
-            if len(_j) > _n * _n // 3:
-                _full = np.zeros((_n, _q, _n, _q), complex)
-                _full[_j, :, _l] = _block.transpose(2, 0, 1)
-                _ret.append(_full.reshape(_n * _q, _n * _q))
-            else:                                                               # reaches only the nearest
-                _a, _b = np.meshgrid(np.arange(_q), np.arange(_q), indexing="ij")
-                _ret.append(csr_array((_block.ravel(), ((_j * _q + _a[..., None]).ravel(), (_l * _q + _b[..., None]).ravel())),
-                                      shape=(_n * _q, _n * _q)))
-        return _ret
-
-    def _meet(self, out):
-        _shape = (len(self.places), len(self.m))
-        return np.stack([(_g @ out[:, _p].ravel()).reshape(_shape) for _p, _g in enumerate(self._between)], axis=1)
+            _near = np.flatnonzero(_g.imag * (_far - _to - _from) < REACH)
+            _h = hankel1e(_orders[:, None], _g * _far[_near]) * _spin[:, _near] \
+                * np.exp(1j * _g * (_far[_near] - _from[_near]) + _g.imag * _to[_near])
+            _bank.append((_h[_pick] * jve(self.m[:, None], _g * _to[_near])[:, None]
+                          / hankel1e(self.m[:, None], _g * _from[_near])[None]).transpose(2, 0, 1))
+            _number = np.full(len(_far), -1)
+            _number[_near] = _made + np.arange(len(_near))
+            _made += len(_near)
+            _here = np.flatnonzero(_number[_pair] >= 0)
+            _entries.append(np.stack([(_j[_here] * _kept + _p) * _q, (_l[_here] * _kept + _p) * _q, _number[_pair[_here]]], axis=1))
+        return Blocks(np.concatenate(_bank), np.concatenate(_entries), (_n * _kept * _q,) * 2)
 
     def _seen(self, index):
         """(the pillar, what leaves it, what it meets, the plane wave there), in its own axes."""
@@ -113,7 +129,7 @@ class StandingWave:
         _ret = np.empty(len(self.places))
         for _i in range(len(self.places)):
             _p, _, _met, _plane = self._seen(_i)
-            _ret[_i] = _p.tip(np.einsum("pab,b->pa", self._base[self.places.size[_i]], _plane), np.zeros_like(_met), _plane)
+            _ret[_i] = _p.tip(self._lone(self.places.size[_i], _plane[None])[0], np.zeros_like(_met), _plane)
         return _ret
 
     def _modes(self, z):

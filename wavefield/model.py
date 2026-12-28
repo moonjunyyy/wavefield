@@ -172,7 +172,7 @@ def _delimiter(path):
     return "," if path.lower().endswith(".csv") else None
 
 
-def solve(settings, frequency=None, problem=None, above=None, degree=8, pool=None):
+def solve(settings, frequency=None, problem=None, above=None, degree=8, pool=None, threads=1):
     """above: how high over the ground the picture reaches (pillars only)."""
     _places, _kinds = problem or settings.problem()
     _k = 2 * math.pi * (frequency or settings.frequency)
@@ -197,7 +197,7 @@ def solve(settings, frequency=None, problem=None, above=None, degree=8, pool=Non
     _common = (_k * math.cos(_tilt), _k * math.sin(_tilt), _orders, _gap)
     return StandingWave(_places, [
         RoundPillar(_vertical, _p, *_common) if _p else RaisedOutline(_vertical, _c, _h, *_common, pool=pool)
-        for (_c, _h), _p in zip(_kinds, _profiles)], _angle)
+        for (_c, _h), _p in zip(_kinds, _profiles)], _angle, threads=threads)
 
 
 def window(settings, wave):
@@ -219,7 +219,7 @@ def solve_for_picture(settings):
     if not isinstance(settings, PillarSettings):
         return solve(settings)
     _problem = settings.problem()
-    return solve(settings, problem=_problem, pool=POOL,
+    return solve(settings, problem=_problem, pool=POOL, threads=WORKERS,
                  above=2 * _width(settings, _problem[0]) if settings.cut == "side" else settings.level * 1.01)
 
 
@@ -297,7 +297,7 @@ def report(settings, wave):
         _tips = wave.tips()
         _line = (f"{len(wave.places)} pillar(s), {wave.vertical.count} nodes of height, {len(wave.m)} orders, "
                  f"{wave.kept} modes between them. Wave at the tips: {_tips.min():.3g} to {_tips.max():.3g} (it falls with 1). "
-                 f"Left over: {wave.left:.0e}")
+                 f"Left over: {wave.how.left if wave.how else 0:.0e}")
         if settings.outline == "circle":                    # quick enough to do again with coarser elements
             _again = solve(settings, degree=6).tips()
             _line += f", coarser elements change the tips by {np.abs(_again / _tips - 1).max():.0e}"

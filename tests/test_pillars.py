@@ -61,7 +61,7 @@ def test_walls_and_tops_hold_among_pillars_of_two_heights(wall):
     settings = model.PillarSettings(wall=wall, columns=2, rows=2, heights="1,2", height=1.6, size=0.2, tilt=30.0,
                                     direction=20.0, hollow=0.5, frequency=0.5)
     wave = model.solve(settings)
-    assert wave.left < 1e-6 and {p.height for p in wave.pillars} == {0.8, 1.6}
+    assert wave.how.left < 1e-6 and {p.height for p in wave.pillars} == {0.8, 1.6}
     ring = np.exp(1j * np.arange(12) / 12 * 2 * np.pi)
     for i in range(4):
         pillar, at = wave.pillars[wave.places.size[i]], wave.places.position[i]

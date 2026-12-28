@@ -145,6 +145,13 @@ class RoundPillar(Pillar):
             _base[:, _i, _i] = _value[:, -1] * (1 if _m >= 0 else (-1.0) ** _m)
         return _t, _base
 
+    def by_order(self):
+        """The same without what is zero, for orders 0, 1, ..: T as [order, mode, kept mode]; base as [order, mode], for
+        every order of either sign."""
+        _t = np.stack([_steps[-1][1][:, :-1] for _steps in self.steps]) - np.eye(len(self.outside.gamma))
+        _base = np.stack([self.steps[abs(_m)][-1][1][:, -1] * (1 if _m >= 0 else (-1.0) ** _m) for _m in self.m])
+        return _t[:, :, :self.kept], _base
+
     def tip(self, out, met, plane):
         """The root mean square of the whole wave on the wall's outline, from the top up by one radius."""
         _wave = self._tip_modes[:, :self.kept] @ met + self._tip_modes @ out \
