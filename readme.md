@@ -22,7 +22,7 @@ uv run python -m wavefield pillars --heights 1,2 --height 5 --hollow 0.5       #
 
 아래 곡선을 누르거나 끌면 그 주파수의 파동이 보인다. 설정은 모두 명령줄에도 같은 이름으로 있다(`--help`).
 
-- 높이가 있는 기둥들의 연립방정식은 `m00nny_utils.blocks`(C++)가 푼다. 기본은 프로세서의 벡터 명령어(AVX-512·AVX2, 없으면 기본형)이고, `M00NNY_DEVICE=opencl` 또는 `cuda` 면 카드에서 푼다.
+- 높이가 있는 기둥들의 연립방정식은 `m00nny_utils.blocks`, 그림의 파동 합은 `m00nny_utils.waves`(둘 다 C++)가 한다. 기본은 프로세서의 벡터 명령어(AVX-512·AVX2, 없으면 기본형)이고, `M00NNY_DEVICE=opencl` 또는 `cuda` 면 둘 다 카드에서 한다.
 - 창과 그림은 `m00nny_utils.gui`(C++)다. 처음 import 할 때 한 번 빌드하므로 C++20 컴파일러와 CMake 가 있어야 하고, 창에는 시스템의 GTK 4 개발 패키지(4.10 이상: `libgtk-4-dev`, `gtk4-devel`, `brew install gtk4`)가 있어야 한다. 없으면 `--picture` 와 `--sweep` 만 된다.
 - 여러 주파수는 GIL 이 꺼져 있으면 스레드로, 켜져 있으면 프로세스로 나눠 푼다.
 - 계산은 프로세서의 1/4 만 쓴다. 바꾸려면 `WAVEFIELD_WORKERS=8` 처럼 준다.

@@ -7,6 +7,7 @@ import numpy as np
 from scipy.special import hankel1e, jve
 
 from m00nny_utils.blocks.solver import Blocks, solve
+from m00nny_utils.waves.outgoing import outgoing
 
 from .pillar import REACH
 
@@ -132,27 +133,16 @@ class StandingWave:
             _ret[_i] = _p.tip(self._lone(self.places.size[_i], _plane[None])[0], np.zeros_like(_met), _plane)
         return _ret
 
-    def _modes(self, z):
+    def _modes(self, z, threads):
         """The mode coefficients of all that is scattered, at places outside every circle."""
         _gamma = self.outside.gamma
-        _sum = np.zeros((len(_gamma), len(z)), complex)
-        for _i, _at in enumerate(self.places.position):
-            _off = z - _at
-            _r, _own = np.abs(_off), self.pillars[self.places.size[_i]].radius
-            for _p in range(len(_gamma)):
-                _here = np.flatnonzero(_gamma[_p].imag * (_r - _own) < 14)
-                if not len(_here):
-                    break                                   # the modes come in the order they die out
-                _sum[_p, _here] += _outgoing(_off[_here], _gamma[_p], self.m, self.out[_i, _p], _own)
-        return _sum
+        _begin = np.array([_p.radius for _p in self.pillars])[self.places.size]
+        return outgoing(z, self.places.position, _gamma,
+                        self.out / hankel1e(self.m, _gamma[:, None] * _begin[:, None, None]), _begin, cutoff=14, threads=threads)
 
-    def field(self, z, heights, pool=None, chunk=4000):
+    def field(self, z, heights, threads=1):
         """The whole wave at every place z (complex) and height: rows of heights. NaN in the pillars and in the ground."""
         z, heights = np.asarray(z), np.asarray(heights, float)
-        _parts = np.array_split(z, max(1, -(-len(z) // chunk), min(len(z) // 40, 32) if pool else 1))
-        return np.concatenate(list((pool.map if pool else map)(lambda _z: self._field(_z, heights), _parts)), axis=1)
-
-    def _field(self, z, heights):
         _ret = np.full((len(heights), len(z)), np.nan + 0j)
         _open = np.flatnonzero(heights >= 0)
         _heights = heights[_open]
@@ -167,19 +157,5 @@ class StandingWave:
         _here = np.flatnonzero(_free)
         _shapes = self.vertical.sample(_heights)[:, self.outside.nodes] @ self.outside.modes
         _back = np.exp(1j * self.along * np.real(np.conj(np.exp(1j * self.angle)) * z[_here]))
-        _ret[np.ix_(_open, _here)] = _shapes @ self._modes(z[_here]) + np.outer(self.outside.background(self.rise)(_heights), _back)
+        _ret[np.ix_(_open, _here)] = _shapes @ self._modes(z[_here], threads) + np.outer(self.outside.background(self.rise)(_heights), _back)
         return _ret
-
-
-def _outgoing(z, gamma, m, coefficients, radius):
-    """sum_m coefficients[m] H_m(gamma |z|) / H_m(gamma R) e^{i m arg z}, by the recurrence of H."""
-    _r = np.abs(z)
-    _x, _turn, _most = gamma * _r, z / _r, int(m[-1])
-    _c = coefficients / hankel1e(m, gamma * radius)
-    _low, _high = hankel1e(0, _x), hankel1e(1, _x)
-    _sum, _spin = _c[_most] * _low, np.ones_like(_turn)
-    for _m in range(1, _most + 1):
-        _spin = _spin * _turn
-        _sum = _sum + _high * (_c[_most + _m] * _spin + (-1) ** _m * _c[_most - _m] * np.conj(_spin))
-        _low, _high = _high, 2 * _m / _x * _high - _low
-    return _sum * np.exp(1j * gamma * (_r - radius))

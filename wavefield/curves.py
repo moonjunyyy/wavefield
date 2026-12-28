@@ -6,6 +6,7 @@ import numpy as np
 class Curve:
     def __init__(self, coefficients):
         """coefficients[m] of exp(i m t), m = 0, 1, .. , -2, -1 as numpy.fft orders them."""
+        self._known = {}        # what contains() goes by, by its number of points
         self.c = np.asarray(coefficients, complex)
         self.m = np.fft.fftfreq(len(self.c), 1 / len(self.c))
         if self.area() < 0:  # counter-clockwise, so that the normal points outward
@@ -30,14 +31,16 @@ class Curve:
 
     def scaled(self, factor):
         _new = object.__new__(Curve)
-        _new.c, _new.m = self.c * factor, self.m
+        _new.c, _new.m, _new._known = self.c * factor, self.m, {}
         return _new
 
     def contains(self, z, n=720):
         """Which points lie inside, by the winding number of the outline about each."""
-        _p = self.at(np.linspace(0, 2 * np.pi, n, endpoint=False))
+        if n not in self._known:
+            self._known[n] = self.at(np.linspace(0, 2 * np.pi, n, endpoint=False)), self.radius()
+        _p, _radius = self._known[n]
         _z = np.asarray(z)
-        _inside = np.abs(_z) <= self.radius()
+        _inside = np.abs(_z) <= _radius
         _q = _p - _z[_inside][:, None]
         _inside[_inside] = np.abs(np.angle(np.roll(_q, -1, axis=1) / _q).sum(axis=1)) > np.pi
         return _inside

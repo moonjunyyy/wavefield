@@ -37,6 +37,34 @@ def radial_h(m, gamma, r, radius):
     return hankel1e(m, _x) * _scale, gamma * (hankel1e(m - 1, _x) - hankel1e(m + 1, _x)) / 2 * _scale
 
 
+class Radii:
+    """At most `most` radii from low to high whose values say all of J and H between (of J alone when low is 0), for those of
+    the modes that so few do for: `enough`, a mask."""
+
+    def __init__(self, low, high, gamma, most=64):
+        _half, _middle = (high - low) / 2, (high + low) / 2
+        # Terms of the Chebyshev series fall as rho^-n times the most of the wave on the ellipse of rho: any ellipse is a
+        # bound, one that does not reach r = 0 where H is not smooth. Down to e^-37, the last of 64 bits.
+        _rho = 1 + np.logspace(-3, 3, 200)
+        if low > 0:
+            _rho = _rho[_rho < (_middle + np.sqrt(low * high)) / _half]
+        _long, _short = (_rho + 1 / _rho) / 2, (_rho - 1 / _rho) / 2
+        _x = (gamma * _half)[:, None]
+        _grows = np.hypot(_x.imag * _long, _x.real * _short) - np.abs(_x.imag)
+        _need = np.ceil(((37 + _grows) / np.log(_rho)).min(axis=1)).astype(int) + 1
+        self.enough = _need <= most
+        self.count = int(_need[self.enough].max(initial=2))
+        self._t = np.cos(np.pi * (np.arange(self.count) + 0.5) / self.count)
+        self.r, self._half, self._middle = _middle + _half * self._t, _half, _middle
+
+    def to(self, r):
+        """[radius, place]: what takes the values at these radii to those at r."""
+        _order = np.arange(self.count)
+        _series = 2 / self.count * np.cos(np.outer(np.arccos(self._t), _order))
+        _series[:, 0] /= 2
+        return _series @ np.cos(np.outer(_order, np.arccos(np.clip((r - self._middle) / self._half, -1, 1))))
+
+
 class Interface:
     """Where two regions meet, one floor lower than the other: which node values are unknown there, what they are to
     either region, and what the wave from above adds. low and high name the regions by floor, wherever they lie."""
@@ -97,6 +125,8 @@ class RoundPillar(Pillar):
         _joints = [Interface(vertical, _a, _b, rise) for _a, _b in zip(_regions, _regions[1:])]
         self.regions, self.joints = _regions, _joints
         self.steps = [self._order(_m) for _m in range(orders + 1)]
+        # what pictures ask for again and again, by region: _waves and _across
+        self._known, self._ends = {}, {}
 
     def _order(self, m):
         """Everything of one order, inner region by region: its slope is (gain) (its outer value) + (own)."""
@@ -158,6 +188,45 @@ class RoundPillar(Pillar):
             + self._tip_back[:, None] * jv(self.m, self.along * self.radius) * plane
         return float(np.sqrt(self._tip_w @ (np.abs(_wave) ** 2).sum(axis=1)))
 
+    def _radial(self, region, r, modes):
+        """[order from 0 on] of (J, H) of some of the region's modes, J 1 at its outer edge and H at its inner: [mode, radius]."""
+        _gamma, _edge = self.regions[region].gamma[modes, None], self.profile[region][0]
+        _inner = self.profile[region - 1][0] if region else 0.0
+        # most modes over a top die out next to the edge they begin at: only where there is something left
+        _j_at, _h_at = (np.nonzero(_spill(_gamma) * np.abs(r - _from) < 40) for _from in (_edge, _inner))
+        _ret = []
+        for _m in range(int(self.m[-1]) + 1):
+            _j, _h = np.zeros((2, len(_gamma), len(r)), complex)
+            _g, _r = _gamma[_j_at[0], 0], r[_j_at[1]]
+            _j[_j_at] = jve(_m, _g * _r) / jve(_m, _g * _edge) * np.exp(_spill(_g) * (_r - _edge))
+            if region:
+                _g, _r = _gamma[_h_at[0], 0], r[_h_at[1]]
+                _h[_h_at] = hankel1e(_m, _g * _r) / hankel1e(_m, _g * _inner) * np.exp(1j * _g * (_r - _inner))
+            _ret.append((_j, _h))
+        return _ret
+
+    def _waves(self, region, r):
+        """_radial of all modes at r. The pillars of this kind are many: the slow modes come from a few radii taken once, and
+        the others die out so soon that few places are left to them."""
+        if region not in self._known:
+            _radii = Radii(self.profile[region - 1][0] if region else 0.0, self.profile[region][0], self.regions[region].gamma)
+            self._known[region] = _radii, self._radial(region, _radii.r, _radii.enough)
+        _radii, _kept = self._known[region]
+        _carry, _ret = _radii.to(r), []
+        for _slow, _fast in zip(_kept, self._radial(region, r, ~_radii.enough)):
+            _both = np.empty((2, len(_radii.enough), len(r)), complex)
+            for _k in (0, 1):
+                _both[_k, _radii.enough], _both[_k, ~_radii.enough] = _slow[_k] @ _carry, _fast[_k]
+            _ret.append(_both)
+        return _ret
+
+    def _across(self, region, m):
+        """J of _radial at the ring's inner edge and H at its outer, for each mode."""
+        if (region, m) not in self._ends:
+            _gamma, _edge, _inner = self.regions[region].gamma, self.profile[region][0], self.profile[region - 1][0]
+            self._ends[region, m] = radial_j(m, _gamma, _inner, _edge)[0], radial_h(m, _gamma, _edge, _inner)[0]
+        return self._ends[region, m]
+
     def inside(self, z, met, plane, heights):
         """The whole wave over the pillar's top at places z (complex, from the axis) and heights: NaN in the pillar."""
         _ret = np.full((len(heights), len(z)), np.nan + 0j)
@@ -169,13 +238,12 @@ class RoundPillar(Pillar):
             _open = np.flatnonzero(heights >= _floor)
             if len(_here) and len(_open):
                 _sum = np.zeros((len(_region.gamma), len(_here)), complex)
+                _waves = self._waves(_i, _r[_here])
                 for _n, _m in enumerate(self.m):
                     _out_value, _in_value = self._values(abs(_m), _i, met[:, _n], plane[_n] * (1 if _m >= 0 else (-1.0) ** _m))
-                    _j_edge = radial_j(abs(_m), _region.gamma[:, None], _r[_here], _edge)[0]
+                    _j_edge, _h_edge = _waves[abs(_m)]
                     if _i:
-                        _h_edge = radial_h(abs(_m), _region.gamma[:, None], _r[_here], _inner)[0]
-                        _j1 = radial_j(abs(_m), _region.gamma, _inner, _edge)[0]
-                        _h2 = radial_h(abs(_m), _region.gamma, _edge, _inner)[0]
+                        _j1, _h2 = self._across(_i, abs(_m))
                         _det = _j1 * _h2 - 1
                         _cj, _ch = (_in_value * _h2 - _out_value) / _det, (_out_value * _j1 - _in_value) / _det
                         _radial = _cj[:, None] * _j_edge + _ch[:, None] * _h_edge

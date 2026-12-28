@@ -7,7 +7,9 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.special import hankel1
 
-from .shape import HankelTable, outgoing, plane_wave
+from m00nny_utils.waves.outgoing import outgoing
+
+from .shape import plane_wave
 
 
 @dataclass(frozen=True)
@@ -139,34 +141,28 @@ class ArrangementWave:
         _lost = -4 / self.k * self.far(self.angle)[0].real
         return float(_all), float(abs(_all - _lost) / _all) if _all else 0.0
 
-    def field(self, x, y, pool=None, detail=8, chunk=1500):
-        """psi on the grid of x and y (rows of y, the lowest first); NaN inside the shapes. pool: an executor to share.
+    def field(self, x, y, threads=1, detail=8):
+        """psi on the grid of x and y (rows of y, the lowest first); NaN inside the shapes.
 
         Close to a wall its error grows within about 1 / (detail * nodes) of the outline."""
         _grid = np.asarray(x)[None, :] + 1j * np.asarray(y)[:, None]
         _z = _grid.ravel()
         _psi = np.exp(1j * self.k * np.real(np.conj(np.exp(1j * self.angle)) * _z))
-        _most = self.k * (np.abs(_z).max() + np.abs(self.places.position).max() + max(_s.radius for _s in self.shapes))
-        _table = HankelTable(1e-6 * _most, 1.01 * _most, 40000)
-        _jobs = []
+        _free = np.ones(_z.size, bool)
         for _i, _at in enumerate(self.places.position):
             _shape, _met = self._own(_i, self.met[_i])
-            _close = np.abs(_z - _at) <= _shape.radius * 1.02
-            _jobs += [(self._far_part, _i, _part) for _part in np.array_split(np.flatnonzero(~_close), 1 + _z.size // 200000)]
-            _close = np.flatnonzero(_close)
+            _close = np.flatnonzero(np.abs(_z - _at) <= _shape.radius * 1.02)
+            if not len(_close):
+                continue
             _own = (_z[_close] - _at) * np.exp(-1j * self.places.turn[_i])
             _solid = _shape.curve.contains(_own)
             _psi[_close[_solid]] = np.nan
+            _free[_close] = False
+            # near a shape its own part comes from its wall, and that of the others from where they stand
+            _others = np.arange(len(self.places)) != _i
             _close, _own = _close[~_solid], _own[~_solid]
-            _layers = _shape.layers(_met, detail)
-            _jobs += [(self._near_part, _shape, _layers, _close[_c:_c + chunk], _own[_c:_c + chunk])
-                      for _c in range(0, len(_close), chunk)]
-        for _index, _value in (pool.map if pool else map)(lambda _job: _job[0](_z, _table, *_job[1:]), _jobs):
-            _psi[_index] += _value
+            _psi[_close] += _shape.near(_own, _shape.layers(_met, detail), threads) \
+                + outgoing(_z[_close], self.places.position[_others], self.k, self.out[_others], threads=threads)
+        _free = np.flatnonzero(_free)
+        _psi[_free] += outgoing(_z[_free], self.places.position, self.k, self.out, threads=threads)
         return _psi.reshape(_grid.shape)
-
-    def _far_part(self, z, table, place, index):
-        return index, outgoing(z[index] - self.places.position[place], self.k, self.m, self.out[place], table)
-
-    def _near_part(self, _z, table, shape, layers, index, own):
-        return index, shape.near(own, layers, table)

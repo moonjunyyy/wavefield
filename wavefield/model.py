@@ -227,13 +227,13 @@ def picture(settings, wave, pixels=360):
     _half = window(settings, wave)
     _x = (np.arange(pixels) + 0.5) / pixels * 2 * _half - _half
     if not isinstance(settings, PillarSettings):
-        return wave.field(_x, _x, pool=POOL)
+        return wave.field(_x, _x, threads=WORKERS)
     if settings.cut == "above":
-        return wave.field((_x[None, :] + 1j * _x[:, None]).ravel(), [settings.level], pool=POOL).reshape(pixels, pixels)
+        return wave.field((_x[None, :] + 1j * _x[:, None]).ravel(), [settings.level], threads=WORKERS).reshape(pixels, pixels)
     _z = wave.places.position
     _row = _z[np.argmin(np.abs(_z))].imag + settings.offset
     _ground = 0.03 * _half                                  # a strip of the ground under it
-    return wave.field(_x + 1j * _row, np.minimum(_x + _half - _ground, wave.vertical.end), pool=POOL)
+    return wave.field(_x + 1j * _row, np.minimum(_x + _half - _ground, wave.vertical.end), threads=WORKERS)
 
 
 def signals(settings, wave):

@@ -6,7 +6,9 @@ its matrix T: the incident sum_n a_n J_n(kr) e^{in theta} gives the outgoing sum
 """
 import numpy as np
 from scipy.linalg import lu_factor, lu_solve
-from scipy.special import hankel1, jv, jvp
+from scipy.special import jv, jvp
+
+from m00nny_utils.waves.outgoing import outgoing
 
 from .outline import Outline
 
@@ -27,6 +29,7 @@ class ShapeWave:
         if not k > 0:
             raise ValueError("k must be above 0")
         self.curve, self.k, self.wall = curve, float(k), wall
+        self._fine = None       # the wall as layers() last took it, and its slope
         self.radius = curve.radius()
         self.orders = orders or orders_for(self.k * self.radius)
         self.m = np.arange(-self.orders, self.orders + 1)
@@ -82,48 +85,24 @@ class ShapeWave:
         _padded = np.zeros(_fine, complex)
         _padded[:_half], _padded[-_half:] = _spectrum[:_half], _spectrum[-_half:]
         _density = np.fft.ifft(_padded) * detail * 2 * np.pi / _fine
-        _t = 2 * np.pi * np.arange(_fine) / _fine
-        _d = self.curve.at(_t, 1)
-        return self.curve.at(_t), -1j * _d, _density * self._mix[0], np.abs(_d) * _density * self._mix[1]
+        if self._fine is None or len(self._fine[0]) != _fine:
+            _t = 2 * np.pi * np.arange(_fine) / _fine
+            self._fine = self.curve.at(_t), self.curve.at(_t, 1)
+        _at, _d = self._fine
+        return _at, -1j * _d, _density * self._mix[0], np.abs(_d) * _density * self._mix[1]
 
-    def near(self, z, layers, table=None):
-        """psi scattered to a list of points outside the wall, however close to the shape, from its layers."""
+    def near(self, z, layers, threads=1):
+        """psi scattered to a list of points outside the wall, however close to the shape, from its layers.
+
+        A point of the wall is a centre of three waves: the single layer sends out order 0, the double layer, which has a
+        direction, the orders 1 and -1."""
         _source, _normal, _double, _single = layers
-        _diff = _source[None, :] - z[:, None]
-        _r = np.maximum(np.abs(_diff), 1e-9 * self.radius)
-        _h0, _h1 = table(self.k * _r) if table else (hankel1(0, self.k * _r), hankel1(1, self.k * _r))
-        return 0.25j * (_h0 @ _single - self.k * (_h1 / _r * (_normal.real * _diff.real + _normal.imag * _diff.imag)) @ _double)
+        _tilted = 0.125j * self.k * _double
+        return outgoing(z, _source, self.k, np.stack([-_tilted * _normal, 0.25j * _single, _tilted * np.conj(_normal)], axis=1),
+                        closest=1e-9 * self.radius, threads=threads)
 
 
 def plane_wave(k, m, angle=0.0, at=0.0):
     """Coefficients about the point `at` (complex) of exp(i k . r), going toward `angle`."""
     _phase = np.exp(1j * k * np.real(np.conj(np.exp(1j * angle)) * np.asarray(at)))
     return _phase[..., None] * 1j ** (m % 4) * np.exp(-1j * m * angle)
-
-
-class HankelTable:
-    """H_0 and H_1 for x from low to high by a table, good to about 1e-6: for a picture of very many points."""
-
-    def __init__(self, low, high, count=8192):
-        self._log = np.linspace(np.log(low), np.log(high), count)
-        _x = np.exp(self._log)
-        self._smooth = [hankel1(_i, _x) * np.exp(-1j * _x) for _i in (0, 1)]  # without its oscillation
-
-    def __call__(self, x):
-        _at, _turn = np.log(x), np.exp(1j * x)
-        return [np.interp(_at, self._log, _s) * _turn for _s in self._smooth]
-
-
-def outgoing(z, k, m, coefficients, table=None):
-    """sum_m coefficients[m] H_m(k|z|) e^{i m arg z}, m from -M to M, by the recurrence of H."""
-    _x = k * np.abs(z)
-    _turn = z / np.abs(z)
-    _most = int(m[-1])
-    _low, _high = table(_x) if table else (hankel1(0, _x), hankel1(1, _x))
-    _sum = coefficients[_most] * _low
-    _spin = np.ones_like(_turn)
-    for _m in range(1, _most + 1):
-        _spin = _spin * _turn
-        _sum = _sum + _high * (coefficients[_most + _m] * _spin + (-1) ** _m * coefficients[_most - _m] * np.conj(_spin))
-        _low, _high = _high, 2 * _m / _x * _high - _low
-    return _sum
