@@ -13,7 +13,7 @@ from m00nny_utils.util.plot import Plot  # noqa: E402
 from . import model  # noqa: E402
 
 ONLY_SHOWN = {"magnitude", "moving"}           # change how it is shown, not what is solved
-NOT_SWEPT = {"frequency", "window"} | ONLY_SHOWN
+NOT_SWEPT = {"frequency", "window", "cut", "offset", "level"} | ONLY_SHOWN
 TURN_SECONDS = 2.0
 PIXELS = (120, 360)                            # a rough picture at once, then the fine one
 
@@ -67,8 +67,8 @@ class Window(Gtk.ApplicationWindow):
                 progress=lambda *_table: GLib.idle_add(self.show_sweep, _cancelled, _table)), None, self.say)
 
     def solve(self, settings, cancelled):
-        _wave = model.solve(settings)
-        _line = model.report(_wave)
+        _wave = model.solve_for_picture(settings)
+        _line = model.report(settings, _wave)
         for _pixels in PIXELS:
             if cancelled():
                 break

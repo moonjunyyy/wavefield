@@ -1,19 +1,31 @@
 """What the two programs compute, from their settings: a solution at one frequency, its picture, a sweep. No window."""
 import math
 import os
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+from functools import cache
+from multiprocessing import get_context
 
 import numpy as np
 
 from m00nny_utils.util.params import param
 
 from . import arrangement, curves
-from .arrangement import ArrangementWave
+from .arrangement import ArrangementWave, Places
+from .pillar import RaisedOutline, RoundPillar, hollow
 from .shape import WALLS, ShapeWave
+from .standing import StandingWave
+from .vertical import Vertical
 
 # how many processors a sweep or a picture may take: WAVEFIELD_WORKERS, or a quarter of them, so the machine stays usable
-POOL = ThreadPoolExecutor(int(os.environ.get("WAVEFIELD_WORKERS", 0)) or max(1, (os.cpu_count() or 1) // 4))
+WORKERS = int(os.environ.get("WAVEFIELD_WORKERS", 0)) or max(1, (os.cpu_count() or 1) // 4)
+POOL = ThreadPoolExecutor(WORKERS)
+
+
+@cache
+def _processes():
+    """For a sweep: a frequency is many small steps, which threads of one process would take in turns."""
+    return ProcessPoolExecutor(WORKERS, mp_context=get_context("spawn"))
 
 
 @dataclass(frozen=True)
@@ -37,6 +49,7 @@ class ShapeSettings:
     OUTLINE_NEEDS = {"circle": (), "polygon": ("parts",), "folded": ("parts", "thickness", "opened"),
                      "crescent": ("depth",), "file": ("file",)}
     AXIS = "Radius / wavelength"
+    SWEEP = (96, 5)                             # how many frequencies at first, and how often steps are halved at peaks
 
     def relevant(self):
         """The names of the settings that count for the present choice."""
@@ -96,9 +109,7 @@ class ArrangementSettings(ShapeSettings):
             _places, _sizes = arrangement.from_table(
                 np.loadtxt(os.path.expanduser(self.places_file), delimiter=_delimiter(self.places_file), ndmin=2))
         else:
-            _order = tuple(float(_v) for _v in self.order.replace(" ", "").split(",") if _v)
-            if not _order or min(_order) <= 0:
-                raise ValueError("the order of sizes is positive numbers with commas between")
+            _order = _numbers(self.order, "sizes")
             _places, _sizes = (arrangement.lattice(self.columns, self.rows, _order, self.slant) if self.pattern == "lattice"
                                else arrangement.rings(self.sides, self.rings, _order, self.twist))
         _places = arrangement.disordered(_places, self.shift, self.turn, self.seed)
@@ -106,32 +117,128 @@ class ArrangementSettings(ShapeSettings):
         return _places, [_curve.scaled(self.size * _s / max(_sizes)) for _s in _sizes]
 
 
+@dataclass(frozen=True)
+class PillarSettings(ArrangementSettings):
+    """The outline raised to a height and stood on a ground, many times. The unit of length is the distance between neighbours."""
+    height: float = param(5.0, low=0.1, high=12.0, step=0.05, label="Height / spacing", help="Of the tallest")
+    heights: str = param("1", label="Order of heights", help="Such as 1,2 (low, high, low, ..) or 1,2,3,4: the largest has the height above")
+    hollow: float = param(0.0, low=0.0, high=2.0, step=0.05, label="Hollow of the top / radius", help="How deep; round pillars only")
+    ground: str = param("zero", choices=WALLS, label="At the ground")
+    tilt: float = param(0.0, low=0.0, high=80.0, step=1.0, label="Wave falls at (degrees from straight down)")
+    cut: str = param("side", choices=("side", "above"), label="Picture")
+    offset: float = param(0.0, low=-10.0, high=10.0, step=0.05, label="Cut beside the middle pillar by")
+    level: float = param(5.0, low=0.0, high=14.0, step=0.05, label="Cut at height")
+    size: float = param(0.15, low=0.01, high=0.49, step=0.005, label="Radius / spacing")
+    direction: float = param(0.0, low=-180.0, high=180.0, step=1.0, label="Tilted toward (degrees)")
+    stop: float = param(1.0, low=0.02, label="Sweep to", step=0.01)
+
+    SWEEP = (64, 4)
+
+    def relevant(self):
+        _not = {"offset"} if self.cut == "above" else {"level"}
+        if self.outline != "circle":
+            _not.add("hollow")
+        if self.tilt == 0:
+            _not.add("direction")
+        return [_n for _n in super().relevant() if _n not in _not]
+
+    def problem(self):
+        """(places, [(curve, height)] of each kind)."""
+        _places, _curves = super().problem()
+        if self.pattern == "file":
+            _table = np.loadtxt(os.path.expanduser(self.places_file), delimiter=_delimiter(self.places_file), ndmin=2)
+            _tall, _which = np.unique(_table[:, 4] if _table.shape[1] > 4 else np.ones(len(_table)), return_inverse=True)
+        else:
+            _order = _numbers(self.heights, "heights")
+            _again, _tall = (arrangement.lattice(self.columns, self.rows, _order, self.slant) if self.pattern == "lattice"
+                             else arrangement.rings(self.sides, self.rings, _order, self.twist))
+            _which = _again.size
+        _pairs, _kind = np.unique(np.stack([_places.size, _which], axis=1), axis=0, return_inverse=True)
+        return Places(_places.position, _kind.ravel(), _places.turn), \
+            [(_curves[_c], float(self.height * _tall[_h] / max(_tall))) for _c, _h in _pairs]
+
+
+def _numbers(text, name):
+    _order = tuple(float(_v) for _v in text.replace(" ", "").split(",") if _v)
+    if not _order or min(_order) <= 0:
+        raise ValueError(f"the order of {name} is positive numbers with commas between")
+    return _order
+
+
 def _delimiter(path):
     return "," if path.lower().endswith(".csv") else None
 
 
-def solve(settings, frequency=None, problem=None):
-    _places, _curves = problem or settings.problem()
+def solve(settings, frequency=None, problem=None, above=None, degree=8, pool=None):
+    """above: how high over the ground the picture reaches (pillars only)."""
+    _places, _kinds = problem or settings.problem()
     _k = 2 * math.pi * (frequency or settings.frequency)
-    return ArrangementWave(_places, [ShapeWave(_c, _k, settings.wall) for _c in _curves], math.radians(settings.direction))
+    _angle = math.radians(settings.direction)
+    if not isinstance(settings, PillarSettings):
+        return ArrangementWave(_places, [ShapeWave(_c, _k, settings.wall) for _c in _kinds], _angle)
+    _tilt = math.radians(settings.tilt)
+    _round = settings.outline == "circle"
+    _profiles = [hollow(_c.radius(), _h, settings.hollow * _c.radius()) if _round else None for _c, _h in _kinds]
+    _tops = [_h for _, _h in _kinds]
+    _floors = [_f for _p in _profiles if _p for _, _f in _p] + _tops
+    _vertical = Vertical(_k, _floors, settings.wall, settings.ground, corners=_tops, degree=degree,
+                         above=max(2 * math.pi / _k / 4, (above or 0.0) - max(_tops)))
+    _radii = np.array([_c.radius() for _c, _ in _kinds])[_places.size]
+    _gap = np.abs(_places.position[:, None] - _places.position[None, :]) - _radii[:, None] - _radii[None, :]
+    _gap = float(_gap[~np.eye(len(_places), dtype=bool)].min()) if len(_places) > 1 else None
+    if _gap is not None and _gap <= 0:
+        raise ValueError("the circles around two neighbours overlap: make the pillars thinner")
+    # enough for the wave that falls, and for what so near a neighbour sends back
+    _reach = _radii.max() / (_gap + 2 * _radii.max()) if _gap else 0.0
+    _orders = max(math.ceil(_k * _radii.max() + 2.5 * (_k * _radii.max()) ** (1 / 3) + 1), math.ceil(-8 / math.log(_reach)) if _reach else 0)
+    _common = (_k * math.cos(_tilt), _k * math.sin(_tilt), _orders, _gap)
+    return StandingWave(_places, [
+        RoundPillar(_vertical, _p, *_common) if _p else RaisedOutline(_vertical, _c, _h, *_common, pool=pool)
+        for (_c, _h), _p in zip(_kinds, _profiles)], _angle)
 
 
 def window(settings, wave):
     """The half width of the picture: as set for one shape, all of an arrangement and a margin."""
     if not isinstance(settings, ArrangementSettings):
         return settings.window
-    return float(max(np.abs(wave.places.position.real).max(), np.abs(wave.places.position.imag).max())) \
-        + 0.5 + settings.window / 4
+    return _width(settings, wave.places)
+
+
+def _width(settings, places):
+    _half = float(max(np.abs(places.position.real).max(), np.abs(places.position.imag).max())) + 0.5 + settings.window / 4
+    if isinstance(settings, PillarSettings) and settings.cut == "side":
+        _half = max(_half, (settings.height + 0.5 + settings.window / 4) / 2)
+    return _half
+
+
+def solve_for_picture(settings):
+    """As solve, with room for the picture, and with every worker."""
+    if not isinstance(settings, PillarSettings):
+        return solve(settings)
+    _problem = settings.problem()
+    return solve(settings, problem=_problem, pool=POOL,
+                 above=2 * _width(settings, _problem[0]) if settings.cut == "side" else settings.level * 1.01)
 
 
 def picture(settings, wave, pixels=360):
     _half = window(settings, wave)
     _x = (np.arange(pixels) + 0.5) / pixels * 2 * _half - _half
-    return wave.field(_x, _x, pool=POOL)
+    if not isinstance(settings, PillarSettings):
+        return wave.field(_x, _x, pool=POOL)
+    if settings.cut == "above":
+        return wave.field((_x[None, :] + 1j * _x[:, None]).ravel(), [settings.level], pool=POOL).reshape(pixels, pixels)
+    _z = wave.places.position
+    _row = _z[np.argmin(np.abs(_z))].imag + settings.offset
+    _ground = 0.03 * _half                                  # a strip of the ground under it
+    return wave.field(_x + 1j * _row, np.minimum(_x + _half - _ground, wave.vertical.end), pool=POOL)
 
 
 def signals(settings, wave):
     """The numbers a sweep follows, by name."""
+    if isinstance(settings, PillarSettings):
+        # not over the lone pillar's: that one has frequencies at which its tip stands in a still place of the wave
+        _tips = wave.tips()
+        return {"strongest tip": _tips.max(), "mean of the tips": _tips.mean(), "were they alone": wave.alone().mean()}
     if isinstance(settings, ArrangementSettings):
         _gain = wave.gain()
         return {"strongest (alone = 1)": _gain.max(), "mean": _gain.mean()}
@@ -141,16 +248,17 @@ def signals(settings, wave):
             "mean of the wall": _shape.response(_met) / _unit}
 
 
-def sweep(settings, count=96, rounds=5, cancelled=lambda: False, progress=None):
+def _one(settings, frequency, problem):
+    return signals(settings, solve(settings, frequency, problem))
+
+
+def sweep(settings, count=None, rounds=None, cancelled=lambda: False, progress=None):
     """(frequencies, {name: values}), closer together where a peak is: each round halves the steps beside the peaks."""
     if not settings.stop > settings.start:
         raise ValueError("the sweep ends before it starts")
+    count, rounds = count or settings.SWEEP[0], settings.SWEEP[1] if rounds is None else rounds
     _problem = settings.problem()
     _known = {}
-
-    def one(frequency):
-        if not cancelled():
-            _known[frequency] = signals(settings, solve(settings, frequency, _problem))
 
     def table():
         _f = np.array(sorted(_known))
@@ -158,9 +266,13 @@ def sweep(settings, count=96, rounds=5, cancelled=lambda: False, progress=None):
 
     _new = np.linspace(settings.start, settings.stop, count)
     for _ in range(rounds + 1):
-        list(POOL.map(one, [float(_v) for _v in _new]))
-        if cancelled():
-            return None
+        _jobs = {_processes().submit(_one, settings, float(_v), _problem): float(_v) for _v in _new}
+        for _job in as_completed(_jobs):
+            if cancelled():
+                for _other in _jobs:
+                    _other.cancel()
+                return None
+            _known[_jobs[_job]] = _job.result()
         _f, _curves = table()
         if progress:
             progress(_f, _curves)
@@ -176,8 +288,17 @@ def sweep(settings, count=96, rounds=5, cancelled=lambda: False, progress=None):
     return _f, _curves
 
 
-def report(wave):
-    """One line: what was solved, and how far it is from giving back all that came in."""
+def report(settings, wave):
+    """One line: what was solved, and how far off it may be."""
+    if isinstance(settings, PillarSettings):
+        _tips = wave.tips()
+        _line = (f"{len(wave.places)} pillar(s), {wave.vertical.count} nodes of height, {len(wave.m)} orders, "
+                 f"{wave.kept} modes between them. Wave at the tips: {_tips.min():.3g} to {_tips.max():.3g} (it falls with 1). "
+                 f"Left over: {wave.left:.0e}")
+        if settings.outline == "circle":                    # quick enough to do again with coarser elements
+            _again = solve(settings, degree=6).tips()
+            _line += f", coarser elements change the tips by {np.abs(_again / _tips - 1).max():.0e}"
+        return _line
     _all, _off = wave.cross_section()
     return (f"{len(wave.places)} shape(s), {wave.shapes[0].nodes} nodes, {len(wave.m)} orders. "
             f"Scatters over a width of {_all:.4g}. Unbalanced: {max(_off, *(_s.error for _s in wave.shapes)):.1e}")

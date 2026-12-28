@@ -1,14 +1,15 @@
-"""python -m wavefield shape | arrangement [settings]: a window, or with --picture / --sweep files and no window."""
+"""python -m wavefield shape | arrangement | pillars [settings]: a window, or with --picture / --sweep files and no window."""
 import argparse
 import csv
 import sys
 
 from m00nny_utils.util.params import add_arguments, from_namespace
 
-from .model import ArrangementSettings, ShapeSettings, picture, report, solve, sweep
+from .model import ArrangementSettings, PillarSettings, ShapeSettings, picture, report, solve_for_picture, sweep
 
 PROGRAMS = {"shape": (ShapeSettings, "The wave around a shape"),
-            "arrangement": (ArrangementSettings, "The wave among many shapes")}
+            "arrangement": (ArrangementSettings, "The wave among many shapes"),
+            "pillars": (PillarSettings, "The wave among pillars of finite height")}
 
 
 def main(argv=None):
@@ -30,11 +31,11 @@ def main(argv=None):
         if _arguments.picture:
             from m00nny_utils.gl.field_view import FieldView, render
             from m00nny_utils.util.png import save_png
-            _wave = solve(_settings)
+            _wave = solve_for_picture(_settings)
             _view = FieldView(magnitude=_settings.magnitude)
             _view.set(picture(_settings, _wave, _arguments.pixels))
             save_png(_arguments.picture, render(_view, _arguments.pixels, _arguments.pixels))
-            print(report(_wave))
+            print(report(_settings, _wave))
         if _arguments.sweep:
             _f, _curves = sweep(_settings)
             with open(_arguments.sweep, "w", newline="") as f:

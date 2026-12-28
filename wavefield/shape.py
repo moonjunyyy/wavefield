@@ -1,16 +1,16 @@
 """The wave around one outline, from its shape alone: (laplacian + k^2) psi = 0 outside, a wall condition on it.
 
 wall "zero": psi = 0. wall "free": the slope of psi across the wall = 0.
-Boundary integral equation with the logarithm split off (Kress), which gains digits exponentially with the nodes of a
-smooth outline; the two-layer ansatz has no false resonances. What a shape does to any wave is its matrix T: the
-incident sum_n a_n J_n(kr) e^{in theta} gives the outgoing sum_m (T a)_m H_m(kr) e^{im theta}. arrangement.py takes T.
+Boundary integral equation (outline.py); the two-layer ansatz has no false resonances. What a shape does to any wave is
+its matrix T: the incident sum_n a_n J_n(kr) e^{in theta} gives the outgoing sum_m (T a)_m H_m(kr) e^{im theta}. arrangement.py takes T.
 """
 import numpy as np
 from scipy.linalg import lu_factor, lu_solve
 from scipy.special import hankel1, jv, jvp
 
+from .outline import Outline
+
 WALLS = ("zero", "free")
-_EULER = 0.5772156649015329
 
 
 def orders_for(kr):
@@ -38,56 +38,12 @@ class ShapeWave:
             _n *= 2
 
     def _solve(self, count):
-        _n = count // 2
-        self.t = np.pi * np.arange(2 * _n) / _n
-        _z, _d, _dd = (self.curve.at(self.t, _i) for _i in range(3))
-        self.z, self.speed = _z, np.abs(_d)
-        self.normal = -1j * _d / self.speed
-        _k, _eta = self.k, self.k
-        _diff = _z[None, :] - _z[:, None]  # source - point
-        _r = np.abs(_diff)
-        _same = np.eye(2 * _n, dtype=bool)
-        _r[_same] = 1.0
-        _lag = self.t[:, None] - self.t[None, :]
-        with np.errstate(divide="ignore"):
-            _log = np.log(4 * np.sin(_lag / 2) ** 2)
-        _log[_same] = 0.0
-        # the quadrature of log(4 sin^2) times a smooth function, and the plain one
-        _j = np.arange(2 * _n)
-        _q = np.arange(1, _n)
-        _w = -(2 * np.pi / _n) * (np.cos(np.outer(_j, _q) * np.pi / _n) / _q).sum(axis=1) \
-            - (np.pi / _n ** 2) * (-1.0) ** _j
-        _weight = _w[(_j[:, None] - _j[None, :]) % (2 * _n)]
-        _h = np.pi / _n
-
-        def operator(whole, logarithmic, diagonal):
-            _rest = whole - logarithmic * _log
-            _rest[_same] = diagonal
-            return _weight * logarithmic + _h * _rest
-
-        # S and K are twice the single and double layer on the wall, Kt twice the normal slope of the single layer
-        _j0 = jv(0, _k * _r)
-        _j0[_same] = 1.0
-        _s_log = -_j0 / (2 * np.pi) * self.speed
-        _single = operator(0.5j * hankel1(0, _k * _r) * self.speed, _s_log,
-                           (0.5j - _EULER / np.pi - np.log(_k * self.speed / 2) / np.pi) * self.speed)
-        _h1, _j1 = hankel1(1, _k * _r) / _r, jv(1, _k * _r) / _r
-        _curl = np.imag(np.conj(_d) * _dd) / (2 * np.pi * self.speed ** 2)  # minus is the limit on the diagonal
-        _dot = np.real(np.conj(-1j * _d)[None, :] * _diff)
-        _dot[_same] = 0.0
-        _double = operator(-0.5j * _k * _h1 * _dot, _k / (2 * np.pi) * _j1 * _dot, -_curl)
-        _dot = np.real(np.conj(-1j * _d)[:, None] * -_diff)
-        _dot[_same] = 0.0
-        _ratio = self.speed[None, :] / self.speed[:, None]
-        _slope = operator(-0.5j * _k * _h1 * _dot * _ratio, _k / (2 * np.pi) * _j1 * _dot * _ratio, -_curl)
-        # the slope of the double layer, by Maue: d/ds S d/ds + k^2 n.S n, with the derivative of the interpolant
-        with np.errstate(divide="ignore", invalid="ignore"):
-            _along = 0.5 * (-1.0) ** (_j[:, None] - _j[None, :]) / np.tan(_lag / 2)
-        _along[_same] = 0.0
-        _along = _along / self.speed[:, None]
-        _aligned = np.real(np.conj(self.normal)[:, None] * self.normal[None, :])
-        _hyper = _along @ _single @ _along + _k ** 2 * _single * _aligned
-        _one = np.eye(2 * _n)
+        _k = _eta = self.k
+        _outline = Outline(self.curve, count)
+        self.t, self.speed, self.normal = _outline.t, _outline.speed, _outline.normal
+        _z = self.z = _outline.z
+        _single, _double, _slope, _hyper = _outline.operators(_k)
+        _one = np.eye(_outline.count)
 
         _rho, _theta = np.abs(_z), np.angle(_z)
         _wave = jv(self.m[None, :], _k * _rho[:, None]) * np.exp(1j * np.outer(_theta, self.m))
@@ -110,10 +66,10 @@ class ShapeWave:
         else:
             self.trace = _wave + 0.5 * (_a * (_double + _one) + _b * _single) @ self.density
         # far away each layer is a sum of H_m e^{im theta}, with coefficients (i/4) of J_m e^{-im theta'} at the source
-        self.T = 0.25j * _h * (self.speed[:, None] * (_a * np.conj(_wave_n) + _b * np.conj(_wave))).T @ self.density
+        self.T = 0.25j * _outline.step * (self.speed[:, None] * (_a * np.conj(_wave_n) + _b * np.conj(_wave))).T @ self.density
         _s = np.eye(len(self.m)) + 2 * self.T
         self.error = float(np.abs(_s.conj().T @ _s - np.eye(len(self.m))).max())
-        self.nodes = 2 * _n
+        self.nodes = _outline.count
 
     def response(self, incident):
         """The wall signal for these incident coefficients: the root mean square of `trace` along the wall."""
