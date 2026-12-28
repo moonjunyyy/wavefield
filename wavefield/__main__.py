@@ -29,12 +29,11 @@ def main(argv=None):
             from .window import run
             return run(_settings, _title)
         if _arguments.picture:
-            from m00nny_utils.gl.field_view import FieldView, render
+            from m00nny_utils.gui.picture import render_field
             from m00nny_utils.util.png import save_png
             _wave = solve_for_picture(_settings)
-            _view = FieldView(magnitude=_settings.magnitude)
-            _view.set(picture(_settings, _wave, _arguments.pixels))
-            save_png(_arguments.picture, render(_view, _arguments.pixels, _arguments.pixels))
+            save_png(_arguments.picture, render_field(picture(_settings, _wave, _arguments.pixels),
+                                                      _arguments.pixels, _arguments.pixels, _settings.magnitude))
             print(report(_settings, _wave))
         if _arguments.sweep:
             _f, _curves = sweep(_settings)
@@ -44,7 +43,7 @@ def main(argv=None):
                 _out.writerows(zip(_f, *_curves.values()))
             for _name, _y in _curves.items():
                 print(f"{_name}: highest {_y.max():.4g} at {_f[_y.argmax()]:.5g}")
-    except (ValueError, OSError) as _error:
+    except (ValueError, OSError, RuntimeError, ImportError) as _error:
         print(f"wavefield: {_error}", file=sys.stderr)
         return 2
     return 0

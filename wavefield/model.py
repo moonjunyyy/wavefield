@@ -1,6 +1,7 @@
 """What the two programs compute, from their settings: a solution at one frequency, its picture, a sweep. No window."""
 import math
 import os
+import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from functools import cache
@@ -23,8 +24,10 @@ POOL = ThreadPoolExecutor(WORKERS)
 
 
 @cache
-def _processes():
-    """For a sweep: a frequency is many small steps, which threads of one process would take in turns."""
+def _sweepers():
+    """A frequency is many small steps. Free threads take them side by side; under the GIL only processes do."""
+    if not getattr(sys, "_is_gil_enabled", lambda: True)():
+        return POOL
     return ProcessPoolExecutor(WORKERS, mp_context=get_context("spawn"))
 
 
@@ -266,7 +269,7 @@ def sweep(settings, count=None, rounds=None, cancelled=lambda: False, progress=N
 
     _new = np.linspace(settings.start, settings.stop, count)
     for _ in range(rounds + 1):
-        _jobs = {_processes().submit(_one, settings, float(_v), _problem): float(_v) for _v in _new}
+        _jobs = {_sweepers().submit(_one, settings, float(_v), _problem): float(_v) for _v in _new}
         for _job in as_completed(_jobs):
             if cancelled():
                 for _other in _jobs:

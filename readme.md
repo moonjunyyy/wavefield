@@ -13,7 +13,7 @@
 ## 실행
 
 ```sh
-uv sync                           # 시스템에 GTK 4 가 있어야 한다
+uv sync                           # 파이썬은 free-threaded(3.14t)가 기본. GIL 있는 것으로도 돈다
 uv run python -m wavefield arrangement
 uv run python -m wavefield shape --outline folded --opened 0.3
 uv run python -m wavefield arrangement --order 1,2,3,4,4,3,2,1 --pattern rings --picture a.png --sweep a.csv   # 창 없이
@@ -22,6 +22,8 @@ uv run python -m wavefield pillars --heights 1,2 --height 5 --hollow 0.5       #
 
 아래 곡선을 누르거나 끌면 그 주파수의 파동이 보인다. 설정은 모두 명령줄에도 같은 이름으로 있다(`--help`).
 
+- 창과 그림은 `m00nny_utils.gui`(C++)다. 처음 import 할 때 한 번 빌드하므로 C++20 컴파일러와 CMake 가 있어야 하고, 창에는 시스템의 GTK 4 개발 패키지(4.10 이상: `libgtk-4-dev`, `gtk4-devel`, `brew install gtk4`)가 있어야 한다. 없으면 `--picture` 와 `--sweep` 만 된다.
+- 여러 주파수는 GIL 이 꺼져 있으면 스레드로, 켜져 있으면 프로세스로 나눠 푼다.
 - 계산은 프로세서의 1/4 만 쓴다. 바꾸려면 `WAVEFIELD_WORKERS=8` 처럼 준다.
 - 벽 조건 `zero`: 파동이 벽에서 0 (전기장이 기둥과 나란할 때, 갇힌 전자). `free`: 기울기가 0 (전기장이 기둥을 가로지를 때).
 - 길이 단위: `shape` 는 둘레가 같은 원의 반지름, `arrangement` 는 이웃 간격.
