@@ -47,6 +47,12 @@ def example(choice):
 
 
 def show(choice):
+    if choice == "chance":                      # where most of them are
+        return [(ring(0.5, 0.5, _r), 1, False, RED) for _r in (0.42, 0.3)] + [(ring(0.5, 0.5, 0.17), 1, True, RED)]
+    if choice == "energy":                      # levels, one of them meant
+        return [([[0.15, _y], [0.85, _y]], 1.4, False, GREY) for _y in (0.15, 0.32, 0.82)] + [([[0.15, 0.56], [0.85, 0.56]], 3, False, RED)]
+    if choice == "potential":
+        return [([[0, 0.8], [0.28, 0.8], [0.28, 0.2], [0.72, 0.2], [0.72, 0.8], [1, 0.8]], 1.7, False, None)]
     if choice == "wave":
         return [wave(0.68, RED, 0.12), wave(0.32, BLUE, 0.12)]
     _x = np.linspace(0, 1, 40)

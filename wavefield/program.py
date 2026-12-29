@@ -222,4 +222,17 @@ class Wavefield(Simulator):
 
 
 def main(argv=None):
-    return Wavefield().main(argv)
+    """The wave around walls; or, when the first word is a device (devices/, or a .py file), its electrons."""
+    _words = list(sys.argv[1:] if argv is None else argv)
+    if _words and not _words[0].startswith("-") and _words[0] not in OLD:
+        from .workbench import DEVICES, found_in, workbench
+        try:
+            _built = found_in(_words[0])
+        except (OSError, ValueError, TypeError, SyntaxError) as _error:
+            print(f"wavefield: {_error}", file=sys.stderr)
+            return 2
+        if _built is not None:
+            return workbench(_built).main(_words[1:])
+        print(say(f"wavefield: '{_words[0]}' is no device; there are {', '.join(DEVICES)}, or give a .py file", f"wavefield: '{_words[0]}' 은(는) 모르는 소자입니다. {', '.join(DEVICES)} 이 있고, .py 파일을 줄 수도 있습니다"), file=sys.stderr)
+        return 2
+    return Wavefield().main(_words)

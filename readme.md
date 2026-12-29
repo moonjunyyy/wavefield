@@ -4,6 +4,8 @@
 
 원, 접힌 윤곽, 아무 그림이나 놓고, 여럿을 늘어놓고, 높이를 주어 바닥에 세울 수 있다. 높이가 없으면 2차원(기둥이 끝없이 길 때)이다. 배치 쪽은 윤곽이 어떻게 생겼는지 모르고, 형상 쪽이 낸 산란행렬 T 만 받는다.
 
+그리고 **[전자](#전자가-있는-소자)**: 재료, 형상, 위치, 높이, 전압을 코드로 적은 소자 안에서 전자가 어디에 얼마나 있을지를 푼다. 여기에는 유한한 벽과 전자끼리 미는 힘이 들어 있다.
+
 창과 쓰는 법은 [m00nny_utils](https://github.com/moonjunyyy/m00nny_utils) 의 시뮬레이터 그대로라서 [flowfield](https://github.com/moonjunyyy/fluidflow) 와 같다.
 
 ## 필요한 것
@@ -94,6 +96,68 @@ frequency 0.5
 - 여러 주파수는 GIL 이 꺼져 있으면 스레드로, 켜져 있으면 프로세스로 나눠 푼다.
 - 계산은 프로세서의 1/4 만 쓴다. 바꾸려면 `WAVEFIELD_WORKERS=8` 처럼 준다.
 
+## 전자가 있는 소자
+
+벽 둘레의 파동은 이상적인 벽 앞의 파동 하나다. 이쪽은 물질 속의 전자를 푼다.
+
+```sh
+uv run python -m wavefield octagon             # 있는 소자: octagon, steps, gates, coil (wavefield/devices/)
+uv run python -m wavefield my.py               # 내 소자. python my.py 도 같다
+uv run python -m wavefield octagon --radius 2.5 --show energy --energy 0.1 --picture a.png
+uv run python -m wavefield octagon --over radius=2,2.5,3 --table a.csv     # 값을 훑어 한 줄씩: 준위, 자리마다 전자가 있을 확률
+```
+
+### 소자를 적는 법
+
+```python
+from wavefield.device import Device, around, circle, device, knob
+
+@device
+def ring(radius=knob(3.0, 1.0, 3.6, "nm"), height=knob(10, 2.0, 15.0, "nm"), band=knob(-0.5, -1, 1, "eV")):
+    d = Device(width=30, height=18, step=0.6)                       # nm. 높이를 빼면 위아래로 끝없는 2차원
+    d.fill(d.material("matrix", mass=0.067, permittivity=12.9))     # 전자의 질량, 유전율
+    pillar = d.material("pillar", mass=0.067, permittivity=12.9, band=band)
+    for i, place in enumerate(around(8, 9.5)):
+        d.put(pillar, circle(radius), at=place, height=height)
+        d.watch(f"{i + 1}", circle(radius), at=place, height=height)    # 여기 있을 확률을 따로 적는다
+    d.electrons(16, donors=pillar, temperature=77)
+    return d
+
+if __name__ == "__main__":
+    ring.run()
+```
+
+`knob(처음 값, 작게, 크게, 단위)` 은 창의 손잡이이자 명령줄의 `--radius` 다. 파이썬 안에서는 `ring(radius=2).solve()` 가 답을 준다: `.levels`, `.waves`, `.density`, `.chance`, `.field`.
+
+| 적는 말 | 하는 일 |
+|---|---|
+| `d.put(재료, 형상, at, height, base)` | 형상을 올려 세운다. 나중에 놓은 것이 앞의 것을 대신한다. `hollow` 윗면 파기, `twist` 비틀기, `narrow` 위로 좁히기, `lean` 기울이기 |
+| `d.sweep(재료, 형상, path)` | 형상을 궤적 `(x, y, z), ..` 을 따라 민다. `smooth`, `closed`, `twist`, `narrow` |
+| `d.turn(재료, 형상)` | 선반처럼 세로축으로 돌린다. 형상의 x 는 축에서의 거리, y 는 높이다 |
+| `d.model(재료, "a.stl", width)` | STL · OBJ 를 놓는다 |
+| `d.gate(전압, 형상, ..)`, `d.ground(..)` | 금속과 전압, 0 V 인 바닥 |
+| `d.dope(cm³ 마다, 형상, ..)` | 도너. 0보다 작으면 억셉터 |
+| `d.electrons(수)` 또는 `(level=0.0)` | 정해진 수, 또는 밖에서 그 에너지까지 채워짐. `push=False` 는 서로 밀지 않음. `precision="single"` 은 준위를 단정밀도로 거르고 배정밀도로 잰다(기본은 전부 배정밀도) |
+
+형상은 `circle`, `ring`, `box`, `polygon`, `folded`, `crescent`, `picture` 이고 `|` `&` `-` 로 잇고 자르며 `.turned(30)`, `.moved(1, 0)`, `.scaled(2)` 가 된다. 자리는 `around(8, 9.5)`, `rows(5, 1, 7)`, 되풀이는 `in_turn("1,2,3,4", 8)`.
+
+그림은 `picture("mark.png", 6)` 처럼 폭(nm)을 준다. 점은 먼저 곡선이 되므로 계단이 남지 않는다. 바꾼 곡선은 `python -m m00nny_utils.simulator.vectors mark.png mark.svg` 로 남겨 두고 고쳐 쓸 수 있다. 가장자리에 회색이 있는 그림이 흑백 점만 있는 것보다 몇 배 정확하다.
+
+### 창에서
+
+- **확률**: 전자 하나가 그 자리에 있을 확률(찬 준위의 합). **한 에너지**: 그 에너지의 전자가 있을 확률. **파동**: 그 에너지에 가장 가까운 준위 하나. **퍼텐셜**: 재료의 에너지와 장의 합.
+- 아래 곡선은 준위다. 누르면 그 에너지를 본다.
+- 그림 위에 그린 것은 마지막으로 놓은 재료로 더 놓인다(`put circle at 3 0 size 2 height 5`). `d.drawn_in = 재료` 로 바꾼다.
+
+### 믿는 근거와 한계
+
+유한체적 격자에서 준위는 체비쇼프 거르기로, 되먹임은 준위가 장을 따라 움직인다고 보는 예측(Trellakis 1997)과 Anderson 섞기로 맞춘다. 상자, 질량이 다른 유한한 원 우물(베셀 함수의 해와 0.2 %), 축전기, 도너 층의 해와 대조한다. 상태줄의 어긋남은 장과 전자가 서로 맞지 않는 정도다.
+
+- 전자 사이에는 평균한 정전기 힘만 있다(하트리). 교환과 상관이 없어서 전자가 한둘이면 자기 자신까지 민다.
+- 질량은 방향에 상관없는 수 하나다. 정공, 띠 사이의 섞임, 스핀 궤도, 자기장, 흐르는 전류, 빛은 없다.
+- 준위는 400개까지다. 금속처럼 전자가 빽빽한 것은 담지 못한다. 그런 기둥은 유전율로 다루는 편이 맞다.
+- 경계는 닫힌 벽이거나 옆으로 되풀이(`edges="repeats"`)다. 되풀이할 때 이웃 칸 사이의 위상은 0 하나만 센다.
+
 ## 푸는 법과 믿는 근거
 
 - 형상: 경계적분방정식을 Kress 구적으로 푼다. 마디를 늘리면 오차가 지수적으로 준다.
@@ -105,7 +169,7 @@ frequency 0.5
 
 ## 아직 없는 것
 
-재료와 손실이 없다. 파동은 스칼라라서 두 편광이 섞이는 것을 담지 않는다. 두 윤곽을 감싼 원이 겹치는 배치는 받지 않는다. 접힌 윤곽의 윗면은 평평하다.
+벽 둘레의 파동에는 재료와 손실이 없다. 파동은 스칼라라서 두 편광이 섞이는 것을 담지 않는다. 두 윤곽을 감싼 원이 겹치는 배치는 받지 않는다. 접힌 윤곽의 윗면은 평평하다.
 
 ## 저장소 구성
 
@@ -121,4 +185,9 @@ frequency 0.5
 | `wavefield/model.py` | 설정에서 계산하는 것: 한 주파수의 해, 그림, 훑기 |
 | `wavefield/scene.py` | 장면에 놓인 모양을 벽의 윤곽으로 |
 | `wavefield/program.py`, `wavefield/glyphs.py` | m00nny_utils 의 시뮬레이터로서의 프로그램과 작은 그림 |
+| `wavefield/device.py` | 소자를 적는 말: 재료, 놓기, 게이트, 전자, 손잡이 |
+| `wavefield/shapes.py`, `wavefield/bodies.py` | 위에서 본 형상, 그것을 3차원으로 만드는 법 |
+| `wavefield/electrons.py`, `wavefield/csrc/` | 준위와 장을 맞추는 셈, 그 무거운 부분(C++) |
+| `wavefield/workbench.py` | 소자의 창과 명령줄 |
+| `wavefield/devices/` | 있는 소자 |
 | `tests/` | 시험 |
