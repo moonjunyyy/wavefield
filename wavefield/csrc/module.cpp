@@ -6,11 +6,12 @@ namespace {
 
 using namespace m00nny::device;
 
-/* (x, y, z, own), each [nz][ny][nx] */
+/* (x, y, z, own), each [nz][ny][nx], and maybe a sparse part after them: rows, starts, columns, values */
 struct Matrix
 {
     Array x, y, z, own;
     wavefield::Grid grid;
+    std::unique_ptr<Array> rows, starts, columns, values;
     explicit Matrix(PyObject* t) : x(part(t, 0), "d", 3), y(part(t, 1), "d", 3), z(part(t, 2), "d", 3), own(part(t, 3), "d", 3)
     {
         const Py_ssize_t* s = own.view.shape;
@@ -19,11 +20,35 @@ struct Matrix
                 if (a->view.shape[i] != s[i]) throw std::invalid_argument("the faces and the diagonal are of one shape");
         if (s[2] < 2) throw std::invalid_argument("two cells or more along x");
         const auto at = [](const Array& a) { return static_cast<const double*>(a.view.buf); };
-        grid = {static_cast<int>(s[2]), static_cast<int>(s[1]), static_cast<int>(s[0]), at(x), at(y), at(z), at(own)};
+        grid.nx = static_cast<int>(s[2]);
+        grid.ny = static_cast<int>(s[1]);
+        grid.nz = static_cast<int>(s[0]);
+        grid.x = at(x);
+        grid.y = at(y);
+        grid.z = at(z);
+        grid.own = at(own);
+        if (PyTuple_GET_SIZE(t) == 4) return;
+        rows = std::make_unique<Array>(PyTuple_GET_ITEM(t, 4), "i", 1);
+        starts = std::make_unique<Array>(PyTuple_GET_ITEM(t, 5), "i", 1);
+        columns = std::make_unique<Array>(PyTuple_GET_ITEM(t, 6), "i", 1);
+        values = std::make_unique<Array>(PyTuple_GET_ITEM(t, 7), "d", 1);
+        const auto whole = [](const Array& a) { return static_cast<const int*>(a.view.buf); };
+        const Py_ssize_t count = rows->view.shape[0], entries = values->view.shape[0];
+        if (starts->view.shape[0] != count + 1 || columns->view.shape[0] != entries || whole(*starts)[0] != 0 || whole(*starts)[count] != entries)
+            throw std::invalid_argument("the sparse part is rows [n], starts [n + 1], columns and values [starts[n]]");
+        for (Py_ssize_t i = 0; i < count; i++)
+            if (whole(*rows)[i] < 0 || whole(*rows)[i] >= grid.cells() || whole(*starts)[i + 1] < whole(*starts)[i]) throw std::invalid_argument("a row of the sparse part is outside");
+        for (Py_ssize_t i = 0; i < entries; i++)
+            if (whole(*columns)[i] < 0 || whole(*columns)[i] >= grid.cells()) throw std::invalid_argument("a column of the sparse part is outside");
+        grid.extra = static_cast<int>(count);
+        grid.rows = whole(*rows);
+        grid.starts = whole(*starts);
+        grid.columns = whole(*columns);
+        grid.values = at(*values);
     }
     static PyObject* part(PyObject* t, int i)
     {
-        if (!PyTuple_Check(t) || PyTuple_GET_SIZE(t) != 4) throw std::invalid_argument("a matrix is (x, y, z, own)");
+        if (!PyTuple_Check(t) || (PyTuple_GET_SIZE(t) != 4 && PyTuple_GET_SIZE(t) != 8)) throw std::invalid_argument("a matrix is (x, y, z, own), and maybe (rows, starts, columns, values)");
         return PyTuple_GET_ITEM(t, i);
     }
 };

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wavefield"
-version = "0.3.0"
+version = "0.4.0"
 description = "The scalar wave equation solved around a shape, among an arrangement of shapes, and among pillars of finite height, and the electrons of a device written as code, with a GTK 4 / OpenGL window."
 readme = "readme.md"
 requires-python = ">=3.13"

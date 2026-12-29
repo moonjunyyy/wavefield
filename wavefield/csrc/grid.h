@@ -12,6 +12,10 @@ struct GridOf
 {
     int nx, ny, nz;
     const R *x, *y, *z, *own;
+    /* more of it, of a few rows: the entries of rows[i] are starts[i] .. starts[i + 1] of columns and values */
+    int extra = 0;
+    const int *rows = nullptr, *starts = nullptr, *columns = nullptr;
+    const R* values = nullptr;
     long cells() const { return static_cast<long>(nx) * ny * nz; }
 };
 using Grid = GridOf<double>;

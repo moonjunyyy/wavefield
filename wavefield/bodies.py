@@ -44,6 +44,17 @@ class Body:
             _top = _top - self.hollow * np.maximum(0.0, 1 - (_x**2 + _y**2) / self.shape.reach**2)
         return np.minimum(_in, np.minimum(z - self.base, _top - z))
 
+    def bounds(self):
+        """(low, high) corners of a box round it."""
+        _r = self.shape.reach * max(1.0, self.narrow)
+        _x, _y = (sorted((_a, _a + _l)) for _a, _l in zip(self.at, self.lean))
+        return np.array([_x[0] - _r, _y[0] - _r, self.base]), np.array([_x[1] + _r, _y[1] + _r, self.base + self.height])
+
+    def way(self, x, y, z):
+        """[3][..]: which way a thread runs there."""
+        _t = np.array([*(np.array(self.lean) / (self.height if any(self.lean) else 1)), 1.0])
+        return (_t / np.linalg.norm(_t)).reshape(3, *(1,) * np.ndim(x)) * np.ones(np.broadcast_shapes(np.shape(x), np.shape(y), np.shape(z)))
+
     def seen(self, x, y):
         """Its shape from above, wherever it is cut."""
         return self.shape.depth(x - self.at[0], y - self.at[1])
@@ -94,6 +105,15 @@ class Swept:
         for _i in range(0, len(_some), 20000):
             _out[_some[_i:_i + 20000]] = self._near(_q[_some[_i:_i + 20000]])
         return _out.reshape(x.shape)
+
+    def bounds(self):
+        _r = self.shape.reach * max(1.0, self._narrow)
+        return self.path.min(0) - _r, self.path.max(0) + _r
+
+    def way(self, x, y, z):
+        x, y, z = np.broadcast_arrays(x, y, z)
+        _k = cKDTree((self.path[:-1] + self.path[1:]) / 2).query(np.stack([x, y, z], -1))[1]
+        return np.moveaxis(self._way[_k], -1, 0)
 
     def _near(self, q):
         """The piece of the path that is nearest, and the place across it."""
@@ -156,6 +176,66 @@ class Turned:
 
     def seen(self, x, y):
         return self.shape.reach - np.hypot(x - self.at[0], y - self.at[1])
+
+
+class Ball:
+    def __init__(self, middle, radius):
+        self.middle, self.radius = tuple(map(float, middle)), float(radius)
+        self.at, self.base, self.height = self.middle[:2], self.middle[2] - radius, 2 * self.radius
+
+    def depth(self, x, y, z=None):
+        _a, _b, _c = self.middle
+        return self.radius - np.sqrt((x - _a) ** 2 + (y - _b) ** 2 + (z - _c) ** 2)
+
+    def bounds(self):
+        return np.array(self.middle) - self.radius, np.array(self.middle) + self.radius
+
+    def seen(self, x, y):
+        return self.radius - np.hypot(x - self.middle[0], y - self.middle[1])
+
+
+class Thread:
+    """A straight thread with round ends, from the middle of the one to the middle of the other."""
+
+    def __init__(self, a, b, radius):
+        self.a, self.b, self.radius = np.array(a, float), np.array(b, float), float(radius)
+        self.at, self.base, self.height = tuple((self.a + self.b)[:2] / 2), float(min(a[2], b[2]) - radius), float(abs(b[2] - a[2]) + 2 * radius)
+
+    def _far(self, places, a, b):
+        _w = b - a
+        _t = np.clip(sum((_p - _a) * _c for _p, _a, _c in zip(places, a, _w)) / max(float(_w @ _w), 1e-30), 0, 1)
+        return np.sqrt(sum((_p - _a - _t * _c) ** 2 for _p, _a, _c in zip(places, a, _w)))
+
+    def depth(self, x, y, z=None):
+        return self.radius - self._far((x, y, z), self.a, self.b)
+
+    def bounds(self):
+        return np.minimum(self.a, self.b) - self.radius, np.maximum(self.a, self.b) + self.radius
+
+    def way(self, x, y, z):
+        _t = (self.b - self.a) / np.linalg.norm(self.b - self.a)
+        return _t.reshape(3, *(1,) * np.ndim(x)) * np.ones(np.broadcast_shapes(np.shape(x), np.shape(y), np.shape(z)))
+
+    def seen(self, x, y):
+        return self.radius - self._far((x, y), self.a[:2], self.b[:2])
+
+
+class Grown:
+    """A body and so much round it."""
+
+    def __init__(self, body, by):
+        self.body, self.by = body, float(by)
+        self.at, self.base, self.height = body.at, body.base - by, body.height + 2 * by
+
+    def depth(self, x, y, z=None):
+        return self.body.depth(x, y, z) + self.by
+
+    def bounds(self):
+        _low, _high = self.body.bounds() if hasattr(self.body, "bounds") else (np.full(3, -np.inf), np.full(3, np.inf))
+        return _low - self.by, _high + self.by
+
+    def seen(self, x, y):
+        return self.body.seen(x, y) + self.by
 
 
 @lru_cache(8)

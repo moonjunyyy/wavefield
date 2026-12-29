@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from scipy.linalg import eigh
 from scipy.ndimage import zoom
+from scipy.sparse import csr_array
 
 from .native import native
 
@@ -38,6 +39,8 @@ class Solid:
     gates: np.ndarray
     repeats: bool = False
     ground: str = "bottom"
+    easy: np.ndarray | None = None              # how much 1 / mass is above that of `mass` along a thread
+    way: np.ndarray | None = None               # [3][nz][ny][nx]: x, y, z of where the thread there goes
 
     @property
     def shape(self):
@@ -131,7 +134,31 @@ def motion(solid, potential):
             for _end in (0, -1):
                 _at = (slice(None),) * _axis + (_end,)
                 _own[_at] += 2 * _along[_at] / solid.step**2
-    return _matrix(_faces_, _own)
+    return (*_matrix(_faces_, _own), *(_threads(solid) if solid.easy is not None else ()))
+
+
+def _threads(solid):
+    """What a wave has less to pay along the threads, - div t (C easy) t grad, as the sparse part of a matrix. Its steps go from the cell
+    behind to the cell ahead, since one-sided ones would take what changes across a slanted thread for a change along it; a tenth of those is
+    left in, because a wave that turns over from cell to cell would else go free."""
+    _there = np.flatnonzero(solid.easy.ravel() > 1e-9)
+    _nz, _ny, _nx = solid.shape
+    _k, _j, _i = np.unravel_index(_there, solid.shape)
+    _t, _much, _sum, _all = solid.way.reshape(3, -1)[:, _there], np.sqrt(C * solid.easy.ravel()[_there]) / solid.step, None, solid.band.size
+    _steps = {}
+    for _s in (1, -1):
+        _rows, _columns, _values = [np.arange(len(_there))], [_there], [-_s * _t.sum(0) * _much]
+        for _axis, (_a, _b, _c, _wraps) in enumerate(((_i + _s, _j, _k, solid.repeats), (_i, _j + _s, _k, solid.repeats), (_i, _j, _k + _s, False))):
+            _in = np.ones(len(_there), bool) if _wraps else (_a >= 0) & (_a < _nx) & (_b >= 0) & (_b < _ny) & (_c >= 0) & (_c < _nz)
+            _rows.append(np.flatnonzero(_in))
+            _columns.append((((_c % _nz) * _ny + _b % _ny) * _nx + _a % _nx)[_in])
+            _values.append((_s * _t[_axis] * _much)[_in])
+        _steps[_s] = csr_array((np.concatenate(_values), (np.concatenate(_rows), np.concatenate(_columns))), shape=(len(_there), _all))
+    _mid = (_steps[1] + _steps[-1]) * 0.5
+    _sum = csr_array(0.9 * (_mid.T @ _mid) + 0.05 * (_steps[1].T @ _steps[1] + _steps[-1].T @ _steps[-1]))
+    _count = np.diff(_sum.indptr)
+    _used = np.flatnonzero(_count)
+    return _used.astype(np.int32), np.concatenate([[0], np.cumsum(_count[_used])]).astype(np.int32), _sum.indices.astype(np.int32), _sum.data.astype(float)
 
 
 class Field:
@@ -240,6 +267,8 @@ class Lowest:
         _cells = _own.size
         _round = sum(np.abs(_f) + np.abs(np.roll(_f, -1, _a)) for _f, _a in zip(matrix[:3], (2, 1, 0)))
         _bottom, _top = float((_own - _round).min()) - 1e-6, float((_own + _round).max()) * 1.001 + 1e-6
+        if len(matrix) > 4:                     # the sparse part is above 0, and no more than its rows
+            _top += float(np.add.reduceat(np.abs(matrix[7]), matrix[5][:-1]).max(initial=0.0)) if len(matrix[4]) else 0.0
         _size = min(wanted + max(6, wanted // 5), _cells)
         _block = np.random.default_rng(0).standard_normal((_size, _cells))
         if begin is not None:
@@ -401,6 +430,25 @@ def _agree(field_, solid, filling, levels, chances, before, mu, warmth, mass, th
     return _u, _mu
 
 
+def effective(along, step, tolerance=1e-8):
+    """(x, y): what a block of such a mixture passes on as a whole, of the permittivity, the conductivity for charge or heat, or whatever goes as
+    - along grad: along: [nz][ny][nx] of the places. The block repeats in x and y; nothing leaves by its floor and its top."""
+    _faces_ = [_faces(along, _Step(step), _axis, _axis > 0) for _axis in (2, 1, 0)]
+    _m, _all = _matrix(_faces_, np.zeros(along.shape)), []
+    for _axis in (2, 1):
+        _f = _faces_[2 - _axis] * step**2       # through each face for a slope of 1
+        _right, _u = (np.roll(_f, -1, _axis) - _f) / step, np.zeros(along.size)
+        native.solve(_m, np.ascontiguousarray(_right).ravel(), _u, tolerance, 20000, True, 1)
+        _u = _u.reshape(along.shape)
+        _all.append(float((_f * (1 + (_u - np.roll(_u, 1, _axis)) / step)).mean()))
+    return tuple(_all)
+
+
+@dataclass
+class _Step:
+    step: float
+
+
 def finest(found):
     """The last of what solve() yields."""
     for _found in found:
@@ -408,4 +456,4 @@ def finest(found):
     return _found
 
 
-__all__ = ["C", "K", "Q", "Electrons", "Filling", "Solid", "finest", "holds", "motion", "replace", "solve"]
+__all__ = ["C", "K", "Q", "Electrons", "Filling", "Solid", "effective", "finest", "holds", "motion", "replace", "solve"]

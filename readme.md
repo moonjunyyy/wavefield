@@ -101,7 +101,7 @@ frequency 0.5
 벽 둘레의 파동은 이상적인 벽 앞의 파동 하나다. 이쪽은 물질 속의 전자를 푼다.
 
 ```sh
-uv run python -m wavefield octagon             # 있는 소자: octagon, steps, gates, coil (wavefield/devices/)
+uv run python -m wavefield octagon             # 있는 소자: octagon, steps, gates, coil, composite (wavefield/devices/)
 uv run python -m wavefield my.py               # 내 소자. python my.py 도 같다
 uv run python -m wavefield octagon --radius 2.5 --show energy --energy 0.1 --picture a.png
 uv run python -m wavefield octagon --over radius=2,2.5,3 --table a.csv     # 값을 훑어 한 줄씩: 준위, 자리마다 전자가 있을 확률
@@ -143,6 +143,28 @@ if __name__ == "__main__":
 
 그림은 `picture("mark.png", 6)` 처럼 폭(nm)을 준다. 점은 먼저 곡선이 되므로 계단이 남지 않는다. 바꾼 곡선은 `python -m m00nny_utils.simulator.vectors mark.png mark.svg` 로 남겨 두고 고쳐 쓸 수 있다. 가장자리에 회색이 있는 그림이 흑백 점만 있는 것보다 몇 배 정확하다.
 
+### 재료와 혼합물
+
+```python
+from wavefield.device import Ball, Device, Rod
+from wavefield.materials import cadmium_selenide, carboxyl, gold, ionised, nanotube, polymer, silica
+
+d = Device(width=18, height=18, step=0.45, edges="repeats")     # 되풀이하는 한 조각
+d.fill(polymer(affinity=2.0, permittivity=3.0))
+coat = carboxyl(per_nm2=2, ionised=0.2, counter=0.3)            # nm² 마다 2개, 20 % 가 COO-, 반대 이온까지 0.3 nm
+d.mix({Rod(nanotube(13, 0), length=14): 0.015,                  # 부피 비율
+       Ball(cadmium_selenide, 1.8, surface=coat): 0.04,
+       Ball(silica, 3.0, surface=coat): 0.06,
+       Ball(gold, 1.5, surface=coat): 0.01}, seed=1)
+d.electrons(4, donors=d.background, temperature=300)
+```
+
+- 모든 재료의 `band` 는 진공에서 잰 값(전자친화도에 음의 부호)이라 서로 바로 만난다. `material.source` 에 값의 출처가 있다. "usual" 은 흔히 쓰는 값이고 찾아 확인하지 않은 것이다. `replace(gold, metal=4.8)` 처럼 바꿔 쓴다. 금의 일함수는 공기 중에 어떻게 두었는지에 따라 4.75–5.25 eV 다.
+- 나노튜브는 축을 따라 가볍고 가로로 무거운 실이다. 벽을 도는 움직임은 띠틈에 이미 들어 있으므로, 가장 낮은 파동이 튜브의 준위에 오도록 우물 깊이를 맞춘다. `n - m` 이 3의 배수면 금속이다. 두 골짜기를 따로 세지 않는다.
+- 표면의 쌍극자는 밖이 양일 때 덮인 것 안의 에너지를 올린다. `ionised(pH)` 는 물속의 비율이다. 마른 뒤의 비율은 알려진 식이 없어 직접 준다. `free=True` 면 반대 이온이 떨어져 나가 음전하가 남는다.
+- 금속은 `d.electrons(level=..)` 면 그 준위에 맞고, 전자 수를 정하면 떠 있는 도체(유전율 1000)다. 금속 안의 전자는 풀지 않으므로 금으로 옮겨 가는 전자는 보이지 않는다.
+- `d.effective()` 는 이 조각의 유전율(x, y), `d.effective(lambda m: ..)` 는 재료마다 준 전도도로 같은 것을 낸다. 접촉 저항이나 터널링은 들어 있지 않다.
+
 ### 창에서
 
 - **확률**: 전자 하나가 그 자리에 있을 확률(찬 준위의 합). **한 에너지**: 그 에너지의 전자가 있을 확률. **파동**: 그 에너지에 가장 가까운 준위 하나. **퍼텐셜**: 재료의 에너지와 장의 합.
@@ -154,7 +176,7 @@ if __name__ == "__main__":
 유한체적 격자에서 준위는 체비쇼프 거르기로, 되먹임은 준위가 장을 따라 움직인다고 보는 예측(Trellakis 1997)과 Anderson 섞기로 맞춘다. 상자, 질량이 다른 유한한 원 우물(베셀 함수의 해와 0.2 %), 축전기, 도너 층의 해와 대조한다. 상태줄의 어긋남은 장과 전자가 서로 맞지 않는 정도다.
 
 - 전자 사이에는 평균한 정전기 힘만 있다(하트리). 교환과 상관이 없어서 전자가 한둘이면 자기 자신까지 민다.
-- 질량은 방향에 상관없는 수 하나다. 정공, 띠 사이의 섞임, 스핀 궤도, 자기장, 흐르는 전류, 빛은 없다.
+- 질량은 나노튜브 같은 실에서만 방향을 가린다. 띠 사이의 섞임, 스핀 궤도, 자기장, 흐르는 전류, 빛은 없다.
 - 준위는 400개까지다. 금속처럼 전자가 빽빽한 것은 담지 못한다. 그런 기둥은 유전율로 다루는 편이 맞다.
 - 경계는 닫힌 벽이거나 옆으로 되풀이(`edges="repeats"`)다. 되풀이할 때 이웃 칸 사이의 위상은 0 하나만 센다.
 
@@ -186,6 +208,7 @@ if __name__ == "__main__":
 | `wavefield/scene.py` | 장면에 놓인 모양을 벽의 윤곽으로 |
 | `wavefield/program.py`, `wavefield/glyphs.py` | m00nny_utils 의 시뮬레이터로서의 프로그램과 작은 그림 |
 | `wavefield/device.py` | 소자를 적는 말: 재료, 놓기, 게이트, 전자, 손잡이 |
+| `wavefield/materials.py` | 재료, 표면, 섞는 것 |
 | `wavefield/shapes.py`, `wavefield/bodies.py` | 위에서 본 형상, 그것을 3차원으로 만드는 법 |
 | `wavefield/electrons.py`, `wavefield/csrc/` | 준위와 장을 맞추는 셈, 그 무거운 부분(C++) |
 | `wavefield/workbench.py` | 소자의 창과 명령줄 |

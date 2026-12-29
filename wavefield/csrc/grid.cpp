@@ -63,6 +63,18 @@ void each(int count, int threads, F&& act)
 
 } // namespace
 
+/* what the sparse part adds to out = a (A u ..) + .. */
+template <typename R>
+static void add_extra(const GridOf<R>& g, const R* u, R a, R* out)
+{
+    for (int i = 0; i < g.extra; i++)
+    {
+        R sum = 0;
+        for (int k = g.starts[i]; k < g.starts[i + 1]; k++) sum += g.values[k] * u[g.columns[k]];
+        out[g.rows[i]] += a * sum;
+    }
+}
+
 /* u through the polynomial, by way of `next`; which of the two holds the end */
 template <typename R>
 static R* filtered(const GridOf<R>& g, R* u, R* next, int degree, double bottom, double cut, double top)
@@ -72,10 +84,12 @@ static R* filtered(const GridOf<R>& g, R* u, R* next, int degree, double bottom,
     double sigma = half / (bottom - middle);
     const double twice = 2 / sigma;
     apply<R>(g, u, static_cast<R>(sigma / half), static_cast<R>(middle), 0, next, 0, rows);
+    add_extra<R>(g, u, static_cast<R>(sigma / half), next);
     for (int m = 2; m <= degree; m++)           // u: the one before; next: the last; the new one goes over the one before
     {
         const double now = 1 / (twice - sigma);
         apply<R>(g, next, static_cast<R>(2 * now / half), static_cast<R>(middle), static_cast<R>(-sigma * now), u, 0, rows);
+        add_extra<R>(g, next, static_cast<R>(2 * now / half), u);
         std::swap(u, next);
         sigma = now;
     }
@@ -95,11 +109,13 @@ void filter(const Grid& g, double* block, int count, int degree, double bottom, 
         });
         return;
     }
-    Aligned<float> matrix(4 * all);
+    const int entries = g.extra ? g.starts[g.extra] : 0;
+    Aligned<float> matrix(4 * all), values(entries);
+    std::copy(g.values, g.values + entries, values.get());
     const double* const parts[] = {g.x, g.y, g.z, g.own};
     for (int k = 0; k < 4; k++) std::copy(parts[k], parts[k] + all, matrix.get() + k * all);
     const float* const m = matrix.get();
-    const GridOf<float> rough{g.nx, g.ny, g.nz, m, m + all, m + 2 * all, m + 3 * all};
+    const GridOf<float> rough{g.nx, g.ny, g.nz, m, m + all, m + 2 * all, m + 3 * all, g.extra, g.rows, g.starts, g.columns, values.get()};
     each(count, threads, [&](int i)
     {
         Aligned<float> one(all), two(all);
@@ -111,7 +127,11 @@ void filter(const Grid& g, double* block, int count, int degree, double bottom, 
 
 void apply(const Grid& g, const double* block, int count, double* out, int threads)
 {
-    each(count, threads, [&](int i) { apply(g, block + i * g.cells(), 1, 0, 0, out + i * g.cells(), 0, g.ny * g.nz); });
+    each(count, threads, [&](int i)
+    {
+        apply(g, block + i * g.cells(), 1, 0, 0, out + i * g.cells(), 0, g.ny * g.nz);
+        add_extra<double>(g, block + i * g.cells(), 1, out + i * g.cells());
+    });
 }
 
 Solved solve(const Grid& g, const double* right, double* x, double tolerance, int most, bool floating, int threads)

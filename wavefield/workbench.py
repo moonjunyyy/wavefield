@@ -16,6 +16,7 @@ from m00nny_utils.util.words import say
 from scipy.ndimage import map_coordinates
 
 from . import glyphs
+from .bodies import Grown
 from .device import Built, Device, circle, polygon
 from .electrons import Electrons
 
@@ -180,6 +181,13 @@ def workbench(built: Built):
             _all[:, np.abs(_x) > _nx * _h / 2] = np.nan
             return _all
 
+        @staticmethod
+        def _potential(state):
+            """Against the energy up to where the levels are filled; the wall in a metal is no energy of its own."""
+            _s, _f = state.found.solid, state.found
+            _metal = _s.band > max(_m.band for _m in state.device.stuff()) + 3.9
+            return np.where(_metal, np.nan, _s.band + _f.field - _f.fermi)
+
         def level(self, state, settings):
             """Which of the levels the energy means."""
             _l = state.found.levels
@@ -192,14 +200,13 @@ def workbench(built: Built):
             if settings.show == "energy":
                 return np.maximum(self._slice(state, settings, _f.at(_f.levels[0] + settings.energy, LEVELS), fine), 0)
             if settings.show == "potential":
-                return self._slice(state, settings, _f.solid.band + _f.field, fine, 1)         # a step stays one
+                return self._slice(state, settings, self._potential(state), fine, 1)     # a step stays one
             return self._slice(state, settings, _f.waves[self.level(state, settings)], fine).astype(complex)
 
         def view(self, state, settings):
             _v, _f = self.VIEWS[settings.show], state.found
             if settings.show == "potential":
-                _all = _f.solid.band + _f.field
-                return _v, float(np.abs(_all[np.isnan(_f.solid.gates)]).max()) or 1.0      # the wall in a gate is no energy of its own
+                return _v._replace(title=_v.title + f" ({_f.fermi:.2f} eV = 0)"), float(np.nanmax(np.abs(self._potential(state)))) or 1.0
             if settings.show in ("wave", "energy"):
                 _e = _f.levels[self.level(state, settings)] if settings.show == "wave" else _f.levels[0] + settings.energy
                 return _v._replace(title=f"{_v.title}: {_e:.3f} eV"), (float(np.abs(_f.waves[self.level(state, settings)]).max()) if settings.show == "wave" else None)
@@ -212,15 +219,19 @@ def workbench(built: Built):
                 _x0, _x1, _y0, _y1 = self.span(state, settings)
                 _x, _y = np.linspace(_x0, _x1, 241), np.linspace(_y0, _y1, 241)
                 _all = [np.zeros((0, 5))]
-                for _body, _dark in [(_b, 0.45) for _, _b in _d.parts] + [(_b, 0.25) for *_, _b in _d.gates]:
-                    if _key[0] and _dark < 0.4:         # a gate is over what it acts on: seen through
-                        _in = _body.seen(_x[None, :], _y[:, None])
-                    elif _key[0]:
-                        _in = _body.depth(_x[None, :], _y[:, None], None if _d.height is None else settings.cut_height)
-                    else:
-                        _in = _body.depth(_x[None, :], settings.cut_across, _y[:, None])
-                    _c = contour(np.where(_in == 0, 1e-9, _in), _x, _y)
-                    _all.append(np.column_stack([_c, np.full(len(_c), _dark)]))
+                _off = [(0, 0)] if _d.edges == "closed" else [(_i * _d.width, _j * _d.deep) for _i in (-1, 0, 1) for _j in (-1, 0, 1)]
+                for _body, _dark in [(_b, 0.2 if isinstance(_b, Grown) else 0.45) for _, _b in _d.parts] + [(_b, 0.25) for *_, _b in _d.gates]:
+                    for _i, _j in _off:         # a device that repeats has each of them beside itself too
+                        _u = _x[None, :] - _i
+                        if _key[0] and _dark == 0.25:       # a gate is over what it acts on: seen through
+                            _in = _body.seen(_u, _y[:, None] - _j)
+                        elif _key[0]:
+                            _in = _body.depth(_u, _y[:, None] - _j, None if _d.height is None else settings.cut_height)
+                        else:
+                            _in = _body.depth(_u, settings.cut_across - _j, _y[:, None])
+                        if (_in > 0).any():
+                            _c = contour(np.where(_in == 0, 1e-9, _in), _x, _y)
+                            _all.append(np.column_stack([_c, np.full(len(_c), _dark)]))
                 state.lines[_key] = np.concatenate(_all)
             return state.lines[_key]
 
@@ -248,8 +259,9 @@ def workbench(built: Built):
         def report(self, state, settings):
             _f = state.found
             _in = ", ".join(f"{_n} {100 * _p:.1f}%" for _n, _p in state.device.chances(_f).items() if _n not in state.device.watched)
-            _line = say(f"{_f.count:.3g} electrons{' in a nm' if _f.solid.flat else ''}, {len(_f.levels)} levels from {_f.levels[0]:.3f} eV, filled up to {_f.fermi:.3f} eV. An electron is in: {_in}. ",
-                        f"전자 {'1 nm 마다 ' if _f.solid.flat else ''}{_f.count:.3g}개, 준위 {len(_f.levels)}개, 바닥 {_f.levels[0]:.3f} eV, {_f.fermi:.3f} eV 까지 참. 전자가 있을 확률: {_in}. ")
+            _what = ("holes", "정공") if state.device.of_holes else ("electrons", "전자")
+            _line = say(f"{_f.count:.3g} {_what[0]}{' in a nm' if _f.solid.flat else ''}, {len(_f.levels)} levels from {_f.levels[0]:.3f} eV, filled up to {_f.fermi:.3f} eV. One of them is in: {_in}. ",
+                        f"{_what[1]} {'1 nm 마다 ' if _f.solid.flat else ''}{_f.count:.3g}개, 준위 {len(_f.levels)}개, 바닥 {_f.levels[0]:.3f} eV, {_f.fermi:.3f} eV 까지 참. 그 하나가 있을 확률: {_in}. ")
             if state.device.watched:
                 _line += " · ".join(f"{_n}: {100 * _f.within(state.device.share(_b, _f.solid.step / state.device.cells()[0])):.1f}%" for _n, _b in state.device.watched.items()) + ". "
             _line += say(f"Field and electrons agree to {_f.off:.0e} eV", f"장과 전자의 어긋남 {_f.off:.0e} eV")
