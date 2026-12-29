@@ -61,7 +61,7 @@ def test_a_deck_has_its_waves():
     _p = StructureProgram()
     _of = {}
     for _name, _more in (("whole", ""), ("cut", 'region("cut", air, x=(3, 8), y=(-0.5, 0.5))\n')):
-        _settings, _deck = _p.scene_of(Settings(scene=RING + _more + 'wave("ring", mass=0.13, about=(0, 0), states=5)\n', show="phase", graph="flux", state=3))
+        _settings, _deck = _p.scene_of(Settings(scene=RING + _more + 'wave("ring", mass=0.13, wall="ideal", about=(0, 0), states=5)\n', show="phase", graph="flux", state=3))
         _state = _of[_name] = _p.finish(_settings, _deck)
         assert np.abs(_p.picture(_state, _settings, 80)).max() > 0.5 and "eV" in _p.report(_state, _settings) and len(_p.curves(_state, _settings)) == 5
     _whole, _cut = _of["whole"], _of["cut"]
@@ -72,7 +72,7 @@ def test_a_deck_has_its_waves():
 
 
 def test_the_voltage_pushes_on_the_wave():
-    _box = 'unit("nm")\nsize(x=10, y=10)\nregion("dot", oxide, x=(1, 9), y=(1, 9))\nregion("rest", oxide)\nregion("dot", oxide, x=(1, 9), y=(1, 9))\ncontact("bottom", 0)\ncontact("top", {0})\nside(left="mirror", right="mirror")\nwave("dot")\n'
+    _box = 'unit("nm")\nsize(x=10, y=10)\nregion("dot", oxide, x=(1, 9), y=(1, 9))\nregion("rest", oxide)\nregion("dot", oxide, x=(1, 9), y=(1, 9))\ncontact("bottom", 0)\ncontact("top", {0})\nside(left="mirror", right="mirror")\nwave("dot", wall="ideal")\n'
     _p = StructureProgram()
     _high = []
     for _v in (0, 1):

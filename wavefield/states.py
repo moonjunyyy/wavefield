@@ -27,7 +27,9 @@ class States:
     """faces: of the cells along x and y; depth(x, y): how deep in the open part; wall: None (ideal) or eV; energy(x, y): U in eV or None;
     scale: h^2 / 2m in eV L^2."""
 
-    def __init__(self, faces, depth, wall=None, energy=None, scale=1.0):
+    def __init__(self, faces, depth, wall=None, energy=None, scale=1.0, mass=None):
+        """mass(x, y): against the one that `scale` is of; where it changes, psi' / mass goes on (BenDaniel and Duke). energy and mass may
+        want how wide a cell is, to have its share of an edge: they are called with (x, y, widths, heights)."""
         self.faces, self.scale = [np.asarray(_f, float) for _f in faces], scale
         (_fx, _fy) = self.faces
         self.x, self.y = (_fx[1:] + _fx[:-1]) / 2, (_fy[1:] + _fy[:-1]) / 2
@@ -42,6 +44,8 @@ class States:
         if not self.free.any():
             raise ValueError("there is no place for a wave")
         _u = np.zeros(_d.shape) if energy is None else np.broadcast_to(energy(_x, _y), _d.shape).astype(float)
+        _light = None if mass is None else 1 / np.broadcast_to(mass(_x, _y), _d.shape).astype(float)
+        self.mass = None if mass is None else 1 / _light
         if wall is not None:                    # a cell that the edge runs through has its share of the step
             _ry, _rx = np.gradient(np.where(np.isfinite(_d), _d, 0.0), self.y, self.x)
             _across = np.abs(_rx) * _w[None, :] + np.abs(_ry) * _h[:, None]         # of a cell, the way the edge faces
@@ -51,6 +55,10 @@ class States:
             _a = tuple(slice(None, -1) if _k == _axis else slice(None) for _k in (0, 1))
             _b = tuple(slice(1, None) if _k == _axis else slice(None) for _k in (0, 1))
             _g = np.broadcast_to(_long / _gap, _d[_a].shape)
+            if _light is not None:              # through half of a cell and half of the next
+                _half = (_w[None, :] if _axis else _h[:, None])
+                _wide = np.broadcast_to(_half, _d.shape)
+                _g = _g * (_wide[_a] + _wide[_b]) / (_wide[_a] / _light[_a] + _wide[_b] / _light[_b])
             _both = self.free[_a] & self.free[_b]
             self._links.append((_axis, _a, _b, _both, _g))
             self._own[_a] += np.where(_both, _g, 0)
@@ -61,7 +69,7 @@ class States:
                     _t = np.clip(_d[_in] / np.maximum(_d[_in] - _d[_out], 1e-300), 0.02, 1)
                     self._own[_in] += np.where(_cut, _g / _t, 0)
         for _edge, _f, _long in (((slice(None), 0), _w[0], _h), ((slice(None), -1), _w[-1], _h), ((0, slice(None)), _h[0], _w), ((-1, slice(None)), _h[-1], _w)):
-            self._own[_edge] += _long / (_f / 2)            # psi is 0 at the edge of the box
+            self._own[_edge] += _long / (_f / 2) * (1 if _light is None else _light[_edge])            # psi is 0 at the edge of the box
 
     def _turn(self, link, flux, about):
         """The phase from a cell to the next one: its share of the way round `about`."""

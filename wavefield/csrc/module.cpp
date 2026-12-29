@@ -1,5 +1,6 @@
 #include "device/python.h"
 #include "grid.h"
+#include "light.h"
 #include "rings.h"
 
 /* wavefield._electrons: what electrons.py calls. */
@@ -215,6 +216,53 @@ PyObject* field(PyObject*, PyObject* args)
     });
 }
 
+/* a tuple of arrays of 32 bits, each [cells] */
+struct Fields
+{
+    std::vector<std::unique_ptr<Array>> all;
+    Fields(PyObject* t, std::size_t count, Py_ssize_t cells)
+    {
+        if (t == Py_None) return;
+        if (!PyTuple_Check(t) || static_cast<std::size_t>(PyTuple_GET_SIZE(t)) != count) throw std::invalid_argument("a tuple of arrays, one of each of x, y, z");
+        for (std::size_t i = 0; i < count; i++)
+        {
+            all.push_back(std::make_unique<Array>(PyTuple_GET_ITEM(t, static_cast<Py_ssize_t>(i)), "f", 1));
+            if (all.back()->view.shape[0] != cells) throw std::invalid_argument("each array has a number for each cell");
+        }
+    }
+    const float* at(std::size_t i) const { return all.empty() ? nullptr : static_cast<const float*>(all[i]->view.buf); }
+};
+
+PyObject* light(PyObject*, PyObject* args)
+{
+    return guarded([&]() -> PyObject*
+    {
+        PyObject *keep, *give, *lose, *drive, *decay, *push, *wave_e, *wave_h, *turn, *out;
+        wavefield::Light l;
+        int threads, around_x, around_z;
+        if (!PyArg_ParseTuple(args, "(iii)fOOOO(pp)(iii)(iii)OOOOiOOi", &l.nx, &l.ny, &l.nz, &l.courant, &keep, &give, &lose, &drive, &around_x, &around_z, &l.from[0], &l.from[1], &l.from[2],
+                              &l.to[0], &l.to[1], &l.to[2], &decay, &push, &wave_e, &wave_h, &l.each, &turn, &out, &threads)) throw PythonError();
+        if (l.nx < 4 || l.ny < 4 || l.nz < 4 || l.each < 1) throw std::invalid_argument("a box of 4 cells or more each way");
+        const Py_ssize_t cells = static_cast<Py_ssize_t>(l.nx) * l.ny * l.nz;
+        const Fields k(keep, 3, cells), g(give, 3, cells), lo(lose, 3, cells), d(drive, 3, cells);
+        const Array de(decay, "f", 2), pu(push, "f", 2), we(wave_e, "f", 2), wh(wave_h, "f", 2), t(turn, "d", 2), o(out, "f", 1);
+        for (std::size_t i = 0; i < 3; i++) l.keep[i] = k.at(i), l.give[i] = g.at(i), l.lose[i] = lo.at(i), l.drive[i] = d.at(i);
+        l.around[0] = around_x != 0, l.around[2] = around_z != 0;
+        l.layer = static_cast<int>(de.view.shape[1] / 2);
+        l.steps = we.view.shape[0];
+        const int size[3] = {l.nx, l.ny, l.nz};
+        for (int i = 0; i < 3; i++)
+            if (!l.around[i] && (l.from[i] < 1 || l.to[i] > size[i] - 2 || l.from[i] >= l.to[i] || 2 * l.layer >= size[i])) throw std::invalid_argument("the box of the wave is inside of the whole");
+        if (de.view.shape[0] != 2 || pu.view.shape[0] != 2 || pu.view.shape[1] != de.view.shape[1] || we.view.shape[1] != l.ny || wh.view.shape[0] != l.steps || wh.view.shape[1] != l.ny
+            || t.view.shape[1] != 4 || t.view.shape[0] < l.steps / l.each || o.view.shape[0] != 12 * cells || o.view.readonly) throw std::invalid_argument("the arrays do not fit each other");
+        l.decay = static_cast<const float*>(de.view.buf), l.push = static_cast<const float*>(pu.view.buf);
+        l.wave_e = static_cast<const float*>(we.view.buf), l.wave_h = static_cast<const float*>(wh.view.buf), l.turn = static_cast<const double*>(t.view.buf);
+        double left;
+        { const LibM00nnyNoGILScope without; left = wavefield::run(l, static_cast<float*>(o.view.buf), threads, nullptr); }
+        return PyFloat_FromDouble(left);
+    });
+}
+
 PyMethodDef methods[] =
 {
     {"normal_field", normal_field, METH_VARARGS, "(surface, turns, targets [4][n], out [turns + 1][n][nodes], threads): the field along the normal of a density 1 at each node; surface: (order, r, z, weight)."},
@@ -223,6 +271,7 @@ PyMethodDef methods[] =
     {"filter", filter, METH_VARARGS, "(matrix, block, degree, bottom, cut, top, single, threads): leaves of each row what lies below cut."},
     {"apply",  apply,  METH_VARARGS, "(matrix, block, out, threads): the matrix times each row."},
     {"solve",  solve,  METH_VARARGS, "(matrix, right, x, tolerance, most, floating, threads) -> (turns, what is left)"},
+    {"light",  light,  METH_VARARGS, "(size, courant, keep, give, lose, drive, around, from, to, decay, push, wave_e, wave_h, each, turn, sums, threads) -> what is left: light.h."},
     {"depth",  depth,  METH_VARARGS, "(x, y, points, starts, even, out, threads): how deep in the outlines each place is, below 0 outside."},
     {NULL, NULL, 0, NULL} /* sentinel */
 };

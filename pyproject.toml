@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wavefield"
-version = "0.7.0"
+version = "0.8.0"
 description = "The scalar wave equation solved around a shape, among an arrangement of shapes, and among pillars of finite height, and the electrons of a device written as code, with a GTK 4 / OpenGL window."
 readme = "readme.md"
 requires-python = ">=3.13"
-dependencies = ["numpy", "scipy", "m00nny-utils @ git+https://github.com/moonjunyyy/m00nny_utils@v1.5.0"]
+dependencies = ["numpy", "scipy", "m00nny-utils @ git+https://github.com/moonjunyyy/m00nny_utils@v1.6.0"]
 
 [dependency-groups]
 dev = ["pytest"]
@@ -17,4 +17,4 @@ dev = ["pytest"]
 packages = ["wavefield", "wavefield.devices"]
 
 [tool.setuptools.package-data]
-wavefield = ["CMakeLists.txt", "csrc/*"]
+wavefield = ["CMakeLists.txt", "csrc/*", "optical.txt"]
