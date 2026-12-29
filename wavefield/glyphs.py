@@ -1,5 +1,6 @@
 """The small pictures of the panel that only this program shows (m00nny_utils.simulator.glyphs has the rest)."""
 import numpy as np
+from m00nny_utils.simulator.glyphs import tool as standard  # noqa: F401
 from m00nny_utils.simulator.glyphs import BLUE, GREY, RED, arrow, pen, ring, several, wave
 
 

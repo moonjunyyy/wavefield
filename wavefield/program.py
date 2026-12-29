@@ -242,17 +242,21 @@ class Wavefield(Simulator):
 
 
 def main(argv=None):
-    """What the interface of pillars makes of a field put on them; a script (build.py) says what stands there; or, by the first word, a wave around walls (wave, or one of OLD), or a
+    """A structure under voltage, written as a deck (structure.py); or, by the first word, round pillars solved without a grid (tips), a wave around walls (wave, or one of OLD), or a
     device and its electrons (devices/, or a .py file)."""
     _words = list(sys.argv[1:] if argv is None else argv)
     if _words and _words[0] == "wave":
         return Wavefield().main(_words[1:])
     if _words and _words[0] in OLD:
         return Wavefield().main(_words)
+    if _words and _words[0] == "tips":
+        from .tips import Tips
+        _words = _words[1:]
+        return Tips().main(["--scene", *_words] if _words and os.path.isfile(_words[0]) else _words)
     if _words and _words[0].endswith(".py") and os.path.isfile(_words[0]):
         with open(_words[0], encoding="utf-8") as f:
             _device = re.search(r"(?m)^@device\b", f.read())
-        if not _device:                         # a script of the interface
+        if not _device:                         # a deck
             _words = ["--scene", *_words]
     if _words and not _words[0].startswith("-"):
         from .workbench import DEVICES, found_in, workbench
@@ -265,5 +269,5 @@ def main(argv=None):
             return workbench(_built).main(_words[1:])
         print(say(f"wavefield: '{_words[0]}' is no device; there are wave, {', '.join(DEVICES)}, or give a .py file", f"wavefield: '{_words[0]}' 은(는) 모르는 말입니다. wave 와 소자 {', '.join(DEVICES)} 이 있고, .py 파일을 줄 수도 있습니다"), file=sys.stderr)
         return 2
-    from .tips import Tips
-    return Tips().main(_words)
+    from .structure import StructureProgram
+    return StructureProgram().main(_words)

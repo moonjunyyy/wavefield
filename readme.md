@@ -1,10 +1,11 @@
 # wavefield
 
-기둥과 같은 구조가 장과 전자에 무엇을 하는지 푸는 프로그램 셋이다. 창과 쓰는 순서가 같다.
+기둥과 같은 구조가 장과 전자에 무엇을 하는지 푸는 프로그램 넷이다. 창과 쓰는 순서가 같다.
 
 | 실행 | 무엇을 푸나 | 단위 |
 |---|---|---|
-| `python -m wavefield` | **[계면](#계면)**: 위에서 전계를 건 기둥들의 표면 전하와 그것이 만드는 전위 · 전계. 위와 옆이 열린 공간 | µm, V, V/µm |
+| `python -m wavefield` | **[구조](#구조)**: 영역과 접점을 적은 상자의 전위와 전계. 유전체와 도체, 2차원 · 축 둘레 · 3차원 | µm, V, V/µm |
+| `python -m wavefield tips` | **[계면](#계면)**: 위에서 전계를 건 기둥들의 표면 전하와 그것이 만드는 전위 · 전계. 위와 옆이 열린 공간 | µm, V, V/µm |
 | `python -m wavefield wave` | **[파동](#파동)**: 이상적인 벽 앞에 크기 1 인 파동을 보낸다. (∇² + k²)ψ = 0. 전계를 거는 것이 아니다 | 간격 = 준 길이(µm) |
 | `python -m wavefield octagon` | **[전자](#전자가-있는-소자)**: 재료 · 형상 · 전압을 코드로 적은 소자 안에서 전자가 어디에 얼마나 있을지 | nm, eV |
 
@@ -37,20 +38,50 @@ pip install -e .
 ## 실행
 
 ```sh
-uv run python -m wavefield                                                     # 창: 계면
+uv run python -m wavefield                                                     # 창: 구조
 uv run python -m wavefield my.py                                              # 내 스크립트. 다른 편집기에서 저장하면 창이 따라온다
-uv run python -m wavefield my.py --region whole --picture a.png --table a.csv  # 창 없이: 그림은 PNG, 곡선은 CSV
+uv run python -m wavefield my.py --picture a.png --table a.csv  # 창 없이: 그림은 PNG, 곡선은 CSV
 uv run python -m wavefield wave --example octagon                              # 파동
 uv run python -m wavefield --help                                              # 모든 설정, 단위, 기본값
 ```
 
 ## 창
 
-계면은 왼쪽이 스크립트, 오른쪽이 결과다. 파동과 전자는 왼쪽 위에서 단계(형상, 배치, 거는 것, 결과)를 고르면 그 아래에 설정이 나온다. 그림 위의 단추는 무엇을 볼지다. 포인터를 대면 그 자리의 값이 단위와 함께 나온다. 왼쪽과 그림 사이의 경계는 끌어서 옮긴다.
+구조와 계면은 왼쪽이 스크립트, 오른쪽이 결과다. 파동과 전자는 왼쪽 위에서 단계(형상, 배치, 거는 것, 결과)를 고르면 그 아래에 설정이 나온다. 그림 위의 단추는 무엇을 볼지다. 포인터를 대면 그 자리의 값이 단위와 함께 나온다. 왼쪽과 그림 사이의 경계는 끌어서 옮긴다.
+
+## 구조
+
+어디부터 어디까지 무엇이 있고 어디에 몇 볼트가 걸려 있는지를 적는다. 단위는 µm, V 이고 x 는 옆, y 는 위, z 는 안쪽이다.
+
+```python
+size(x=2, y=1.2)
+
+region("substrate", silicon, y=(0, 0.5))                     # x 를 빼면 끝까지
+region("oxide",     oxide,   y=(0.5, 0.6))
+region("gate",      gold,    x=(0.7, 1.3), y=(0.6, 0.8), round=0.02)
+
+contact("bottom", 0)
+contact("gate", 5)
+side(left="mirror", right="mirror")
+```
+
+| 말 | 뜻 |
+|---|---|
+| `size(x, y, z)` | 상자. 길이, 또는 `(어디부터, 어디까지)`. `z` 를 주면 3차원, 없으면 z 로 끝없이 긴 구조 |
+| `region(이름, 재료, x, y, z, round)` | 네모난 영역. 나중에 쓴 것이 앞의 것을 덮는다. `round` 는 모서리의 반지름 |
+| `circle(이름, 재료, at, diameter)`, `polygon(이름, 재료, 점들, round)`, `cylinder(이름, 재료, at=(x, z), diameter, y)`, `drawing(이름, 재료, 파일, x, y)` | 다른 모양. `drawing` 은 PNG, SVG |
+| `contact(이름, 볼트)` | 영역이나 변(`left` `right` `bottom` `top` `front` `back`)에 거는 전압. 접점이 없는 도체는 떠 있다 |
+| `side(left="mirror", ..)` | 접점이 없는 변: `open`(처음), `mirror`, `repeat` |
+| `mesh(칸, cylindrical=False)`, `refine(칸, x, y, z)` | 가장 큰 칸. 모서리는 알아서 촘촘해진다. `cylindrical` 이면 x 가 반지름이다 |
+| `ambient(재료)` | 아무것도 없는 곳. 처음은 `air` |
+| 재료 | `gold` `metal` 같은 도체, `oxide` `silica` `nitride` `alumina` `hafnia` `silicon` `gaas` `cdse` `cds` `zns` `polymer` `cmc` `pvp` `water`, 또는 `material(유전율)` |
+
+푸는 식은 −∇·(ε∇V) = 0 하나다. **전자와 정공이 없다**: 반도체도 유전율만 있는 물질이라 공핍층, 문턱 전압, 전류는 나오지 않는다. 그것이 필요하면 [전자](#전자가-있는-소자)를 쓴다.
+칸 사이를 지나는 경계는 얼마나 지나는지까지 셈에 넣어, 둥글거나 비스듬한 면이 계단이 되지 않는다. 유전체 층, 동축 원통, 둥근 기둥(`tips` 의 격자 없는 풀이)과 맞춰 본다(`tests/test_structure.py`): 기둥 하나의 전위는 0.5 %, 3차원 기둥 줄은 3 % 안에 든다. 뾰족한 모서리의 가장 센 전계는 `round` 와 메시에 달려 있다.
 
 ## 계면
 
-접지된 바닥(0 V)에 둥근 기둥이 서 있고, 멀리서 고른 전계가 위에서 아래로 걸린다. 모르는 것은 표면 전하 하나다. 계산 상자가 없어서 위와 옆은 정말로 열려 있다.
+`python -m wavefield tips`, 스크립트는 `python -m wavefield tips my.py`. 접지된 바닥(0 V)에 둥근 기둥이 서 있고, 멀리서 고른 전계가 위에서 아래로 걸린다. 모르는 것은 표면 전하 하나다. 계산 상자가 없어서 위와 옆은 정말로 열려 있다.
 
 무엇이 어디에 서 있고 무엇을 거는지는 전부 스크립트로 적는다. 파이썬 그대로이고, 아래 말이 미리 들어 있다.
 

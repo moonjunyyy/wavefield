@@ -120,7 +120,7 @@ def test_nothing_or_too_near():
 
 def test_a_script_from_the_command_line(tmp_path):
     (tmp_path / "a.py").write_text("put(pillar(height=3))\n")
-    done = subprocess.run([sys.executable, "-m", "wavefield", str(tmp_path / "a.py"), "--table", str(tmp_path / "a.csv")], capture_output=True, text=True, timeout=120)
+    done = subprocess.run([sys.executable, "-m", "wavefield", "tips", str(tmp_path / "a.py"), "--table", str(tmp_path / "a.csv")], capture_output=True, text=True, timeout=120)
     assert done.returncode == 0 and len((tmp_path / "a.csv").read_text().splitlines()) > 50, done.stderr
 
 
