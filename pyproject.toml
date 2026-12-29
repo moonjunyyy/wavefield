@@ -8,13 +8,10 @@ version = "0.1.0"
 description = "The scalar wave equation solved around a shape, among an arrangement of shapes, and among pillars of finite height, with a GTK 4 / OpenGL window."
 readme = "readme.md"
 requires-python = ">=3.13"
-dependencies = ["numpy", "scipy", "m00nny-utils"]
+dependencies = ["numpy", "scipy", "m00nny-utils @ git+https://github.com/moonjunyyy/m00nny_utils"]
 
 [dependency-groups]
 dev = ["pytest"]
 
 [tool.setuptools]
 packages = ["wavefield"]
-
-[tool.uv.sources]
-m00nny-utils = { path = "../m00nny_utils", editable = true }
