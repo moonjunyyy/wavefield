@@ -147,11 +147,11 @@ if __name__ == "__main__":
 
 ```python
 from wavefield.device import Ball, Device, Rod
-from wavefield.materials import cadmium_selenide, carboxyl, gold, ionised, nanotube, polymer, silica
+from wavefield.materials import blend, cadmium_selenide, carboxymethyl, cmc, gold, nanotube, pvp, silica
 
 d = Device(width=18, height=18, step=0.45, edges="repeats")     # 되풀이하는 한 조각
-d.fill(polymer(affinity=2.0, permittivity=3.0))
-coat = carboxyl(per_nm2=2, ionised=0.2, counter=0.3)            # nm² 마다 2개, 20 % 가 COO-, 반대 이온까지 0.3 nm
+d.fill(blend(cmc(), pvp(), 0.5))                                 # CMC 와 PVP 반반
+coat = carboxymethyl(ds=0.75, ph=7, outward=0.1)                # 덮은 CMC: 중성이면 거의 다 COO-Na+, 그중 10 % 만큼 바깥을 향함
 d.mix({Rod(nanotube(13, 0), length=14): 0.015,                  # 부피 비율
        Ball(cadmium_selenide, 1.8, surface=coat): 0.04,
        Ball(silica, 3.0, surface=coat): 0.06,
@@ -162,6 +162,8 @@ d.electrons(4, donors=d.background, temperature=300)
 - 모든 재료의 `band` 는 진공에서 잰 값(전자친화도에 음의 부호)이라 서로 바로 만난다. `material.source` 에 값의 출처가 있다. "usual" 은 흔히 쓰는 값이고 찾아 확인하지 않은 것이다. `replace(gold, metal=4.8)` 처럼 바꿔 쓴다. 금의 일함수는 공기 중에 어떻게 두었는지에 따라 4.75–5.25 eV 다.
 - 나노튜브는 축을 따라 가볍고 가로로 무거운 실이다. 벽을 도는 움직임은 띠틈에 이미 들어 있으므로, 가장 낮은 파동이 튜브의 준위에 오도록 우물 깊이를 맞춘다. `n - m` 이 3의 배수면 금속이다. 두 골짜기를 따로 세지 않는다.
 - 표면의 쌍극자는 밖이 양일 때 덮인 것 안의 에너지를 올린다. `ionised(pH)` 는 물속의 비율이다. 마른 뒤의 비율은 알려진 식이 없어 직접 준다. `free=True` 면 반대 이온이 떨어져 나가 음전하가 남는다.
+- CMC 는 카르복시기가 사슬에 달려 있고 pH 7 이면 거의 다 COO⁻ 다. 씻어도 Na⁺ 는 짝으로 남는다. 준위를 정하는 것은 이온의 비율이 아니라 COO⁻→Na⁺ 가 어디를 얼마나 향하는가(`outward`)이고, 이것은 알려져 있지 않다. 전부 한쪽을 향하면 약 2.3 eV 인데, CdSe 점에서 표면만 바꾸어 잰 이동은 0.35 eV 까지다(Jasieniak 2011). 그러니 `outward` 는 0.15 안쪽이 그럴듯하다.
+- CdSe 와 CdS 의 친화도는 리간드가 붙은 점을 잰 값이라 표면이 이미 들어 있다. 깨끗한 덩어리의 표 값(CdSe 4.95 eV)과 1 eV 넘게 다르다.
 - 금속은 `d.electrons(level=..)` 면 그 준위에 맞고, 전자 수를 정하면 떠 있는 도체(유전율 1000)다. 금속 안의 전자는 풀지 않으므로 금으로 옮겨 가는 전자는 보이지 않는다.
 - `d.effective()` 는 이 조각의 유전율(x, y), `d.effective(lambda m: ..)` 는 재료마다 준 전도도로 같은 것을 낸다. 접촉 저항이나 터널링은 들어 있지 않다.
 

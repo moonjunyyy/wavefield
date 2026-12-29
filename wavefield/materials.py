@@ -79,7 +79,10 @@ def nanotube(n, m, work=4.66, permittivity=5.0, across=1.0):
 
 silica = Material("silica", mass=0.5, permittivity=3.9, band=-0.9, gap=9.0, hole=5.0, source="affinity 0.9, gap 9.0, permittivity 3.9: US 6979607; mass 0.5: Weinberg; mass of a hole: usual")
 gold = Material("gold", metal=5.1, source="5.1 +- 0.1 eV of films; 4.75 .. 5.25 by how it was kept in air (Turetta and others 2021)")
-cadmium_selenide = Material("CdSe", mass=0.112, permittivity=9.29, band=-4.95, gap=1.74, hole=0.45, source="mass, permittivity: arXiv 2212.02212; the rest: usual")
+# Of dots with ligands on them, by photoemission: the surface is in the number. A table for clean bulk says about 1 eV more (4.95 for CdSe).
+_DOTS = "affinity and gap: arXiv 2406.17366, photoemission of capped dots of 7 .. 11 nm"
+cadmium_selenide = Material("CdSe", mass=0.112, permittivity=9.29, band=-3.82, gap=1.75, hole=0.45, source=_DOTS + "; mass, permittivity: arXiv 2212.02212; mass of a hole: usual")
+cadmium_sulfide = Material("CdS", mass=0.20, permittivity=8.28, band=-3.64, gap=2.50, hole=0.70, source=_DOTS + "; masses: US 12211591; permittivity: arXiv 2212.02212")
 zinc_sulfide = Material("ZnS", mass=0.28, permittivity=8.9, band=-3.9, gap=3.7, hole=0.6, source="usual")
 cesium_lead_bromide = Material("CsPbBr3", mass=0.20, permittivity=7.3, band=-3.4, gap=2.3, hole=0.20, source="masses: calculated, arXiv 2603.22575; the rest: usual")
 
@@ -87,6 +90,24 @@ cesium_lead_bromide = Material("CsPbBr3", mass=0.20, permittivity=7.3, band=-3.4
 def polymer(affinity=2.0, gap=6.0, permittivity=3.0, mass=1.0, name="polymer"):
     """What the rest is mixed into. Its numbers depend on which it is and how much water is in it: these are only of the usual size."""
     return Material(name, mass=mass, permittivity=permittivity, band=-affinity, gap=gap, hole=mass, source="of the usual size, not of a polymer in particular")
+
+
+def cmc(affinity=2.0, permittivity=5.0):
+    """Carboxymethyl cellulose, dry, as its sodium salt. Its groups are said with carboxymethyl(), where it lies on something; those in the midst of it
+    point every way and are left out, though each pair of COO- and Na+ makes the energy round it uneven."""
+    return Material("CMC", mass=1.0, permittivity=permittivity, band=-affinity, gap=6.0, hole=1.0, source="of the usual size, not looked up")
+
+
+def pvp(affinity=2.0, permittivity=4.0):
+    """Polyvinylpyrrolidone, dry."""
+    return Material("PVP", mass=1.0, permittivity=permittivity, band=-affinity, gap=6.0, hole=1.0, source="of the usual size, not looked up")
+
+
+def blend(a, b, share):
+    """Two that are mixed more finely than an electron can tell, `share` of b."""
+    _of = lambda _x, _y: (1 - share) * _x + share * _y      # noqa: E731
+    return Material(f"{a.name}+{b.name}" if 0 < share < 1 else b.name if share else a.name, mass=1 / _of(1 / a.mass, 1 / b.mass), permittivity=_of(a.permittivity, b.permittivity),
+                    band=_of(a.band, b.band), gap=_of(a.gap, b.gap), hole=1 / _of(1 / a.hole, 1 / b.hole), source=f"{a.name}: {a.source}; {b.name}: {b.source}")
 
 
 # ── surfaces ──
@@ -121,6 +142,16 @@ def carboxyl(per_nm2=2.0, ionised=0.0, thickness=0.7, counter=0.3, dipole=0.0, f
                    (0.0 if free else ionised * counter / DEBYE) + (1 - ionised) * dipole, -ionised if free else 0.0)
 
 
+def carboxymethyl(ds=0.75, ph=7.0, outward=1.0, counter=0.3, thickness=0.6, permittivity=5.0, affinity=2.0):
+    """A layer of CMC on something. ds: carboxymethyls for each glucose; a glucose lies on about 0.4 nm2 (0.515 nm of the chain, 0.8 nm wide), so ds / 0.4
+    of them for each nm2. How many are COO-: by an apparent pKa of 3.8 (ds 0.75 in little salt), all but 0.1 % at pH 7; washing with
+    pure water takes the salt away and not the Na+ that each COO- keeps. outward: how far COO- to Na+ points away from what is covered, all: 1,
+    every way alike: 0, all inward: -1. That is not known, and the sign of the step hangs on it."""
+    if not -1 <= outward <= 1:
+        raise ValueError("outward is from -1 to 1")
+    return Surface(cmc(affinity, permittivity), thickness, ds / 0.4, outward * ionised(ph, 3.8) * counter / DEBYE)
+
+
 # ── what is stirred in ──
 
 @dataclass(frozen=True)
@@ -142,5 +173,5 @@ class Rod:
     surface: Surface | None = None
 
 
-__all__ = ["Ball", "CITRIC", "DEBYE", "Material", "Rod", "Surface", "cadmium_selenide", "carboxyl", "cesium_lead_bromide", "gold", "ionised", "nanotube", "polymer", "replace", "silica",
+__all__ = ["Ball", "CITRIC", "DEBYE", "Material", "Rod", "Surface", "blend", "cadmium_selenide", "cadmium_sulfide", "carboxyl", "carboxymethyl", "cesium_lead_bromide", "cmc", "gold", "ionised", "nanotube", "polymer", "pvp", "replace", "silica",
            "zinc_sulfide"]
