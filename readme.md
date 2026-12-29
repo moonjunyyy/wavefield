@@ -15,6 +15,7 @@
 - Python 3.13 이상. free-threaded(3.13t, 3.14t)를 권한다. GIL 있는 것으로도 돈다.
 - C++20 컴파일러와 CMake 3.18 이상. 기둥의 연립방정식, 그림의 파동 합, 창은 C++ 이고 처음 import 할 때 한 번 빌드된다.
 - 창을 띄우려면 시스템의 GTK 4 개발 패키지(4.10 이상): `libgtk-4-dev`(Debian · Ubuntu), `gtk4-devel`(Fedora), `brew install gtk4`(macOS). 없으면 `--picture` 와 `--sweep` 만 된다.
+- 그림(`--picture`)은 창이 없어도 OpenGL 로 그린다. Linux 에서는 EGL 이나 GL 라이브러리가 있어야 한다: `libegl1`(Debian · Ubuntu), `mesa-libEGL`(Fedora). macOS 는 시스템의 것을 쓴다. 없으면 `--sweep` 만 된다.
 - 카드에서 계산하려면(골라서) OpenCL 이나 CUDA.
 - [m00nny_utils](https://github.com/moonjunyyy/m00nny_utils) 가 연립방정식(`m00nny_utils.blocks`), 파동 합(`m00nny_utils.waves`), 창과 그림(`m00nny_utils.gui`)을 맡는다. numpy, scipy 와 함께 의존성으로 적혀 있어 GitHub 에서 함께 받아진다.
 
