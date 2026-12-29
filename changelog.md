@@ -1,5 +1,12 @@
 # 바뀐 것
 
+## 0.7.0
+
+- 같은 스크립트에서 파동함수를 푼다(`wavefield/states.py`): `wave("ring", mass=0.13, wall=3, about=(0, 0))`. 구조와 전압이 만든 퍼텐셜 위의 상태, 자리마다의 확률과 위상, 위상이 한 바퀴에 몇 번 감기는지, 고리에 자속을 넣을 때 준위가 움직이는 양. 평면(2차원)에서만 푼다.
+- `unit("nm")`: 길이를 nm 로 적는다.
+- 예제 `ring`, `eight`(높이 순서 1234 1234).
+- `studies/scales.py`: 형태의 특이점과 배치의 특이점이 어느 크기부터 파동에 작용하는지.
+
 ## 0.6.0
 
 - 구조를 반도체 시뮬레이터처럼 적는다: `size(x=20, y=30)`, `region("post", gold, x=(0, 0.5), y=(0, 10))`, `contact("top", 30)`, `mesh(0.5)`. `python -m wavefield` 가 이 창이다(`wavefield/structure.py`).

@@ -95,7 +95,7 @@ def test_every_example_is_shown(example):
         for _graph in ("across", "up", "interface"):
             _settings.graph = _graph
             assert all(np.isfinite(_y).all() and len(_x) == len(_y) for _x, _y, _ in _p.curves(_state, _settings))
-        assert _p.outlines(_state, _settings).shape[1] == 5 and _p.labels(_state, _settings) and "V/µm" in _p.report(_state, _settings)
+        assert _p.outlines(_state, _settings).shape[1] == 5 and _p.labels(_state, _settings) and _p.report(_state, _settings)
 
 
 def test_a_file_without_a_window(tmp_path):
