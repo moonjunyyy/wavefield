@@ -8,7 +8,7 @@ from scipy.special import jv, kv
 
 from wavefield import device as dev
 from wavefield.device import Device, around, box, circle, device, knob, polygon
-from wavefield.electrons import C, Filling, K, Q, Solid, finest, holds, solve
+from wavefield.electrons import C, Filling, K, Q, Solid, _eigen, finest, holds, solve
 from wavefield.workbench import contour, workbench
 
 
@@ -258,3 +258,13 @@ def test_a_body_from_a_file_is_as_large_as_it_is_said(tmp_path):
     x = share.sum((0, 1)) @ d.cells()[1] / share.sum()
     y = share.sum((0, 2)) @ d.cells()[2] / share.sum()
     assert x == pytest.approx(-2.5, abs=0.2) and y == pytest.approx(-1.25, abs=0.2)
+
+
+def test_levels_come_even_where_the_quick_way_gives_up(monkeypatch):
+    def gives_up(matrix):
+        raise np.linalg.LinAlgError("Eigenvalues did not converge")
+    _a = np.random.default_rng(1).normal(size=(9, 9))
+    _a = _a + _a.T
+    monkeypatch.setattr(np.linalg, "eigh", gives_up)
+    _d, _v = _eigen(_a)
+    assert np.allclose(_a @ _v, _v * _d, atol=1e-12)

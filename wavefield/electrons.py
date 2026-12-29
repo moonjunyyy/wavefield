@@ -241,6 +241,14 @@ def _fermi(levels, count, warmth, mass):
     return (_low + _high) / 2
 
 
+def _eigen(matrix):
+    """Its eigenvalues and vectors. The quick way of LAPACK (divide and conquer) now and then gives up on a sound matrix; the plain one does not."""
+    try:
+        return np.linalg.eigh(matrix)
+    except np.linalg.LinAlgError:
+        return eigh(matrix, driver="ev")
+
+
 # ── the levels ──
 
 class Lowest:
@@ -294,9 +302,9 @@ class Lowest:
         block /= np.linalg.norm(block, axis=1, keepdims=True)
         native.apply(matrix, block, _through, self.threads)
         _s, _h = self._gram(block, block), self._gram(block, _through)
-        _d, _v = np.linalg.eigh(_s)
+        _d, _v = _eigen(_s)
         _v = _v[:, _d > 1e-12 * _d[-1]] / np.sqrt(_d[_d > 1e-12 * _d[-1]])
-        _levels, _w = eigh(_v.T @ ((_h + _h.T) / 2) @ _v)
+        _levels, _w = _eigen(_v.T @ ((_h + _h.T) / 2) @ _v)
         _w = _v @ _w
         _new, _moved = self._turn(_w, block), self._turn(_w, _through)
         _moved -= _levels[:, None] * _new

@@ -68,6 +68,14 @@ def test_carboxyl_groups():
     assert rho.sum() == pytest.approx(0, abs=1e-9) and -rho[rho < 0].sum() * d.cells()[0] ** 3 == pytest.approx(0.4 * area, rel=0.15)
 
 
+def test_cmc_is_nearly_all_salt_where_water_is_neutral():
+    layer = m.carboxymethyl(ds=0.8, ph=7, outward=1, counter=0.3)
+    assert layer.per_nm2 == pytest.approx(2) and layer.dipole == pytest.approx(0.3 * 48.03, rel=2e-3) and m.carboxymethyl(ph=3.8).dipole == pytest.approx(layer.dipole / 2, rel=2e-3)
+    assert m.carboxymethyl(outward=-1).dipole < 0 == m.carboxymethyl(outward=0).dipole
+    both = m.blend(m.cmc(permittivity=6), m.pvp(permittivity=4), 0.25)
+    assert both.permittivity == 5.5 and both.band == -2 and m.blend(m.cmc(), m.pvp(), 0).name == "CMC"
+
+
 def test_a_metal_bends_the_field_by_its_work_function():
     """Between two metals, in level with each other, the field drops by what their work functions differ by."""
     d = Device(3, height=10, step=0.25, edges="repeats")
