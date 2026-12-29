@@ -1,4 +1,4 @@
-"""What the two programs compute, from their settings: a solution at one frequency, its picture, a sweep. No window."""
+"""What is computed, from the settings of a shape, an arrangement or pillars: a solution at one frequency, its picture, a sweep. No window."""
 import math
 import os
 import sys
@@ -10,6 +10,7 @@ from multiprocessing import get_context
 import numpy as np
 
 from m00nny_utils.util.params import param
+from m00nny_utils.util.words import say
 
 from . import arrangement, curves
 from .arrangement import ArrangementWave, Places
@@ -180,8 +181,7 @@ def solve(settings, frequency=None, problem=None, above=None, degree=8, pool=Non
     if not isinstance(settings, PillarSettings):
         return ArrangementWave(_places, [ShapeWave(_c, _k, settings.wall) for _c in _kinds], _angle)
     _tilt = math.radians(settings.tilt)
-    _round = settings.outline == "circle"
-    _profiles = [hollow(_c.radius(), _h, settings.hollow * _c.radius()) if _round else None for _c, _h in _kinds]
+    _profiles = [hollow(_c.radius(), _h, settings.hollow * _c.radius()) if _c.round() else None for _c, _h in _kinds]
     _tops = [_h for _, _h in _kinds]
     _floors = [_f for _p in _profiles if _p for _, _f in _p] + _tops
     _vertical = Vertical(_k, _floors, settings.wall, settings.ground, corners=_tops, degree=degree,
@@ -204,23 +204,26 @@ def window(settings, wave):
     """The half width of the picture: as set for one shape, all of an arrangement and a margin."""
     if not isinstance(settings, ArrangementSettings):
         return settings.window
-    return _width(settings, wave.places)
+    return _width(settings, wave.places, getattr(wave, "tall", None))
 
 
-def _width(settings, places):
+def _width(settings, places, tall=None):
     _half = float(max(np.abs(places.position.real).max(), np.abs(places.position.imag).max())) + 0.5 + settings.window / 4
     if isinstance(settings, PillarSettings) and settings.cut == "side":
-        _half = max(_half, (settings.height + 0.5 + settings.window / 4) / 2)
+        _half = max(_half, ((tall or settings.height) + 0.5 + settings.window / 4) / 2)
     return _half
 
 
-def solve_for_picture(settings):
+def solve_for_picture(settings, problem=None):
     """As solve, with room for the picture, and with every worker."""
+    _problem = problem or settings.problem()
     if not isinstance(settings, PillarSettings):
-        return solve(settings)
-    _problem = settings.problem()
-    return solve(settings, problem=_problem, pool=POOL, threads=WORKERS,
-                 above=2 * _width(settings, _problem[0]) if settings.cut == "side" else settings.level * 1.01)
+        return solve(settings, problem=_problem)
+    _tall = max(_h for _, _h in _problem[1])
+    _wave = solve(settings, problem=_problem, pool=POOL, threads=WORKERS,
+                  above=2 * _width(settings, _problem[0], _tall) if settings.cut == "side" else settings.level * 1.01)
+    _wave.tall, _wave.problem = _tall, _problem
+    return _wave
 
 
 def picture(settings, wave, pixels=360):
@@ -241,26 +244,33 @@ def signals(settings, wave):
     if isinstance(settings, PillarSettings):
         # not over the lone pillar's: that one has frequencies at which its tip stands in a still place of the wave
         _tips = wave.tips()
-        return {"strongest tip": _tips.max(), "mean of the tips": _tips.mean(), "were they alone": wave.alone().mean()}
+        return {say("strongest tip", "가장 센 끝"): _tips.max(), say("mean of the tips", "끝의 평균"): _tips.mean(), say("were they alone", "혼자일 때"): wave.alone().mean()}
     if isinstance(settings, ArrangementSettings):
         _gain = wave.gain()
-        return {"strongest (alone = 1)": _gain.max(), "mean": _gain.mean()}
+        return {say("strongest (alone = 1)", "가장 센 벽 (혼자 = 1)"): _gain.max(), say("mean", "평균"): _gain.mean()}
     _shape, _met = wave._own(0, wave.met[0])
     _unit = _shape.k if settings.wall == "zero" else 1.0  # the slope or the size of the plane wave itself
-    return {"hottest point of the wall": np.abs(_shape.trace @ _met).max() / _unit,
-            "mean of the wall": _shape.response(_met) / _unit}
+    return {say("hottest point of the wall", "벽에서 가장 센 곳"): np.abs(_shape.trace @ _met).max() / _unit,
+            say("mean of the wall", "벽의 평균"): _shape.response(_met) / _unit}
 
 
 def _one(settings, frequency, problem):
     return signals(settings, solve(settings, frequency, problem))
 
 
-def sweep(settings, count=None, rounds=None, cancelled=lambda: False, progress=None):
-    """(frequencies, {name: values}), closer together where a peak is: each round halves the steps beside the peaks."""
+def sweep(settings, count=None, rounds=None, problem=None):
+    """(frequencies, {name: values}), closer together where a peak is."""
+    for _all in sweeping(settings, count, rounds, problem=problem):
+        pass
+    return _all
+
+
+def sweeping(settings, count=None, rounds=None, cancelled=lambda: False, problem=None):
+    """Yields (frequencies, {name: values}), each time all there are; each round halves the steps beside the peaks."""
     if not settings.stop > settings.start:
         raise ValueError("the sweep ends before it starts")
     count, rounds = count or settings.SWEEP[0], settings.SWEEP[1] if rounds is None else rounds
-    _problem = settings.problem()
+    _problem = problem or settings.problem()
     _known = {}
 
     def table():
@@ -274,11 +284,10 @@ def sweep(settings, count=None, rounds=None, cancelled=lambda: False, progress=N
             if cancelled():
                 for _other in _jobs:
                     _other.cancel()
-                return None
+                return
             _known[_jobs[_job]] = _job.result()
         _f, _curves = table()
-        if progress:
-            progress(_f, _curves)
+        yield _f, _curves
         _add = set()
         for _y in _curves.values():
             for _i in np.flatnonzero((_y[1:-1] > _y[:-2]) & (_y[1:-1] >= _y[2:])) + 1:
@@ -288,20 +297,23 @@ def sweep(settings, count=None, rounds=None, cancelled=lambda: False, progress=N
         if not _add:
             break
         _new = sorted(_add)
-    return _f, _curves
 
 
 def report(settings, wave):
     """One line: what was solved, and how far off it may be."""
     if isinstance(settings, PillarSettings):
         _tips = wave.tips()
-        _line = (f"{len(wave.places)} pillar(s), {wave.vertical.count} nodes of height, {len(wave.m)} orders, "
-                 f"{wave.kept} modes between them. Wave at the tips: {_tips.min():.3g} to {_tips.max():.3g} (it falls with 1). "
-                 f"Left over: {wave.how.left if wave.how else 0:.0e}")
-        if settings.outline == "circle":                    # quick enough to do again with coarser elements
-            _again = solve(settings, degree=6).tips()
-            _line += f", coarser elements change the tips by {np.abs(_again / _tips - 1).max():.0e}"
+        _left = wave.how.left if wave.how else 0
+        _line = say(f"{len(wave.places)} pillar(s), {wave.vertical.count} nodes of height, {len(wave.m)} orders, "
+                    f"{wave.kept} modes between them. Wave at the tips: {_tips.min():.3g} to {_tips.max():.3g} (it falls with 1). Left over: {_left:.0e}",
+                    f"기둥 {len(wave.places)}개, 높이 마디 {wave.vertical.count}, 각도 성분 {len(wave.m)}, 오가는 모드 {wave.kept}. "
+                    f"끝의 파동 {_tips.min():.3g} ~ {_tips.max():.3g} (내려오는 것이 1). 남은 것: {_left:.0e}")
+        _problem = getattr(wave, "problem", None) or settings.problem()
+        if all(_c.round() for _c, _ in _problem[1]):        # quick enough to do again with coarser elements
+            _off = np.abs(solve(settings, problem=_problem, degree=6).tips() / _tips - 1).max()
+            _line += say(f", coarser elements change the tips by {_off:.0e}", f", 요소를 성기게 하면 끝이 {_off:.0e} 달라짐")
         return _line
     _all, _off = wave.cross_section()
-    return (f"{len(wave.places)} shape(s), {wave.shapes[0].nodes} nodes, {len(wave.m)} orders. "
-            f"Scatters over a width of {_all:.4g}. Unbalanced: {max(_off, *(_s.error for _s in wave.shapes)):.1e}")
+    _off = max(_off, *(_s.error for _s in wave.shapes))
+    return say(f"{len(wave.places)} shape(s), {wave.shapes[0].nodes} nodes, {len(wave.m)} orders. Scatters over a width of {_all:.4g}. Unbalanced: {_off:.1e}",
+               f"벽 {len(wave.places)}개, 마디 {wave.shapes[0].nodes}, 각도 성분 {len(wave.m)}. 산란 폭 {_all:.4g}. Unbalanced(수지 어긋남): {_off:.1e}")

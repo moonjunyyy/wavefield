@@ -83,7 +83,7 @@ def test_orders_of_size_go_around():
 
 def test_sweep_closes_in_on_a_peak():
     f, values = sweep(ArrangementSettings(columns=4, rows=4, start=0.6, stop=0.75), count=12)
-    y = values["strongest (alone = 1)"]
+    y = values[next(iter(values))]
     assert np.diff(f).min() < 0.15 / 11 / 8
     dense = [solve(ArrangementSettings(columns=4, rows=4), v).gain().max() for v in np.linspace(0.6, 0.75, 300)]
     assert y.max() > 0.97 * max(dense)

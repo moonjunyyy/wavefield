@@ -1,108 +1,58 @@
-"""Opens each program's window on a display of its own that no one sees (Xvfb), uses it, and looks at what it drew.
+"""Opens the window on a display of its own that no one sees (Xvfb), uses it, and looks at what it drew.
 
 WAVEFIELD_SHOTS=folder keeps the pictures of the windows."""
 import os
-import shutil
 import subprocess
 import sys
 
 import pytest
-
-HERE = os.path.abspath(__file__)
-
-
-@pytest.fixture(scope="module")
-def display():
-    if not shutil.which("Xvfb"):
-        pytest.skip("no Xvfb here")
-    from m00nny_utils.gui.native import native
-    if not native.HAS_WINDOWS:
-        pytest.skip("m00nny_utils.gui was built without GTK")
-    read, write = os.pipe()
-    keys = os.environ.get("XKB_CONFIG_ROOT")
-    server = subprocess.Popen(["Xvfb", "-displayfd", str(write), "-screen", "0", "1280x940x24", "-nolisten", "tcp",
-                               *(["-xkbdir", keys] if keys else [])], pass_fds=[write], stderr=subprocess.DEVNULL)
-    os.close(write)
-    number = os.read(read, 16).decode().strip()     # empty if it ended without a display
-    os.close(read)
-    if not number:
-        pytest.skip("Xvfb did not start")
-    yield f":{number}"
-    server.terminate()
-    server.wait()
+from m00nny_utils.simulator.trial import NoDisplay, display, on, use
 
 
-@pytest.mark.parametrize("program", ["shape", "arrangement", "pillars"])
-def test_the_window_draws_and_follows_its_controls(display, program, tmp_path):
+@pytest.mark.parametrize("example", ["circle", "octagon", "steps"])
+def test_the_window_draws_and_follows_its_controls(example, tmp_path):
     shots = os.environ.get("WAVEFIELD_SHOTS") or tmp_path
-    environment = {**os.environ, "DISPLAY": display, "GDK_BACKEND": "x11", "LIBGL_ALWAYS_SOFTWARE": "1"}
-    done = subprocess.run([sys.executable, HERE, program, os.path.join(shots, f"{program}.png")],
-                          env=environment, capture_output=True, text=True, timeout=300)
+    try:
+        with display() as number:
+            done = subprocess.run([sys.executable, os.path.abspath(__file__), example, os.path.join(shots, f"{example}.png")], env=on(number), capture_output=True, text=True, timeout=300)
+    except NoDisplay as error:
+        pytest.skip(str(error))
     assert done.returncode == 0, done.stdout + done.stderr
 
 
-def use(program, path):
-    """In a process of its own: a thread waits for the picture and the sweep, changes a control, points at a frequency."""
-    import threading
-    import time
-
-    import wavefield.__main__ as main
-    from wavefield.window import Program
-
+def user(window, until):
     without_gil = not getattr(sys, "_is_gil_enabled", lambda: True)()
 
-    class Watched(Program):
-        fields = sweeps = 0
+    def after(act, what, curves=True):
+        """The fine picture (the second of two), and the curves where they change too."""
+        fields, drawn = window.fields, window.drawn_curves
+        act()
+        until(lambda: window.fields >= fields + 2 and (not curves or window.drawn_curves > drawn), what, 120)
 
-        def field(self, values):
-            super().field(values)
-            if values.shape[0] > 200:
-                self.fields += 1
-
-        def curves(self, curves):
-            super().curves(curves)
-            self.sweeps += 1
-
-    settings, title = main.PROGRAMS[program]
-    window, failed = Watched(settings(), title), []
-
-    def until(condition, what, seconds=120):
-        end = time.monotonic() + seconds
-        while not condition():
-            if window.trouble:
-                raise RuntimeError(window.trouble)
-            if time.monotonic() > end:
-                raise TimeoutError(what)
-            time.sleep(0.05)
-
-    def drive():
-        try:
-            until(lambda: window.fields and window.sweeps, "the first picture and sweep")
-            fields, sweeps = window.fields, window.sweeps
-            window.set("wall", "free", tell=True)
-            until(lambda: window.settings.wall == "free", "the control was not heard")
-            until(lambda: window.fields > fields and window.sweeps > sweeps, "the picture and sweep of the other wall")
-            fields = window.fields
-            window.picked(0.333)
-            until(lambda: window.fields > fields, "the picture of the picked frequency")
-            assert window.settings.frequency == 0.333 and window.status_line
-            time.sleep(0.5)
-            window.save(path)
-            until(lambda: os.path.exists(path) and os.path.getsize(path) > 20000, "the picture of the window")
-            assert not (without_gil and sys._is_gil_enabled()), "something turned the GIL on"
-        except BaseException as error:
-            failed.append(error)
-        window.quit()
-
-    if os.path.exists(path):
-        os.remove(path)
-    driver = threading.Thread(target=drive)
-    driver.start()
-    window.run()
-    driver.join()
-    if failed:
-        raise failed[0]
+    until(lambda: window.fields >= 2 and window.drawn_curves, "the first picture and sweep", 120)
+    after(lambda: window.set("wall", "free", tell=True), "the other wall")
+    after(lambda: window.picked(0.333), "the picked frequency", curves=False)
+    assert window.settings.frequency == 0.333 and "frequency 0.333" in window.settings.scene
+    after(lambda: window.set("show", "strength", tell=True), "another look", curves=False)
+    window.set("show", "wave", tell=True)
+    side = window.settings.standing
+    a, b = ((3.5, 1.0), (3.8, 4.0)) if side else ((4.0, 0.0), (4.4, 0.0))
+    after(lambda: (window.pointed("begin", *a), window.pointed("move", *b), window.pointed("end", *b)), "a wall that was drawn")
+    walls = len(window.state.wave.places)
+    assert window.settings.scene.rstrip().splitlines()[-1].startswith("wall circle at") and window.settings.example == "own"
+    window.set("tool", "erase", tell=True)
+    until(lambda: window.settings.tool == "erase", "the tool")
+    if window.settings.pattern != "none":
+        after(lambda: (window.pointed("begin", *a), window.pointed("end", *a)), "what is left after the eraser")
+        assert len(window.state.wave.places) == walls - 1
+    window.write("wal\n")
+    until(lambda: "wal" in window.status_line, "what is wrong with the scene")
+    after(lambda: window.set("example", sys.argv[1], tell=True), "the example from its beginning")
+    until(lambda: "wal" not in window.status_line, "a status that goes on")
+    assert not (without_gil and sys._is_gil_enabled()), "something turned the GIL on"
 
 
 if __name__ == "__main__":
-    use(*sys.argv[1:])
+    from wavefield.program import ProgramSettings, Wavefield
+
+    use(Wavefield(), ProgramSettings(example=sys.argv[1]), user, sys.argv[2])

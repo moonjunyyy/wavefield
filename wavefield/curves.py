@@ -29,6 +29,11 @@ class Curve:
         """Of the circle about the origin that holds the outline."""
         return float(np.abs(self.at(np.linspace(0, 2 * np.pi, n, endpoint=False))).max())
 
+    def round(self):
+        """Is it a circle about the origin?"""
+        _size = np.abs(self.c)
+        return bool(_size[np.abs(self.m) != 1].max(initial=0) < 1e-12 * _size.max() and np.sort(_size)[-2] < 1e-12 * _size.max())
+
     def scaled(self, factor):
         _new = object.__new__(Curve)
         _new.c, _new.m, _new._known = self.c * factor, self.m, {}
@@ -75,6 +80,11 @@ def from_points(points, smooth=0.03, harmonics=64):
 
 def circle():
     return Curve([0, 1, 0, 0])
+
+
+def ellipse(wide, high):
+    """Of these half axes."""
+    return Curve([0, (wide + high) / 2, 0, (wide - high) / 2])
 
 
 def polygon(sides=4, smooth=0.03):
