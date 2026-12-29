@@ -20,10 +20,10 @@ from .bodies import Grown
 from .device import Built, Device, circle, polygon
 from .electrons import Electrons
 
-VIEWS = {"chance": View(say("chance", "확률"), say("How likely an electron is there", "전자가 있을 확률"), say("never", "없음"), "", say("likely", "높음"), True, glyphs.show("chance")),
-         "energy": View(say("one energy", "한 에너지"), say("How likely an electron of this energy is there", "이 에너지의 전자가 있을 확률"), say("never", "없음"), "", say("likely", "높음"), True, glyphs.show("energy")),
+VIEWS = {"chance": View(say("chance", "확률"), say("How likely an electron is there", "전자가 있을 확률"), say("never", "없음"), "", say("likely", "높음"), True, glyphs.show("chance"), "nm⁻³"),
+         "energy": View(say("one energy", "한 에너지"), say("How likely an electron of this energy is there", "이 에너지의 전자가 있을 확률"), say("never", "없음"), "", say("likely", "높음"), True, glyphs.show("energy"), "nm⁻³"),
          "wave": View(say("wave", "파동"), say("The wave of one level", "한 준위의 파동"), say("trough", "골"), "", say("crest", "마루"), False, glyphs.show("wave")),
-         "potential": View(say("potential", "퍼텐셜"), say("Energy of an electron at rest there", "거기 멈춘 전자의 에너지"), say("low", "낮음"), "0", say("high", "높음"), False, glyphs.show("potential"))}
+         "potential": View(say("potential", "퍼텐셜"), say("Energy of an electron at rest there", "거기 멈춘 전자의 에너지"), say("low", "낮음"), "0", say("high", "높음"), False, glyphs.show("potential"), "eV")}
 LEVELS = 0.006                                  # eV that a level is drawn wide
 
 
@@ -103,15 +103,15 @@ def workbench(built: Built):
 
     _fields = [("example", program.begin_with(_examples)), ("show", program.look_at(VIEWS)),
                *((_n, _k.param(_n)) for _n, _k in built.knobs.items() if not _k.more),
-               ("energy", param(0.0, low=0.0, high=3.0, step=0.001, label=say("Energy above the lowest level (eV)", "바닥 준위에서 잰 에너지 (eV)")))]
+               ("energy", param(0.0, low=0.0, high=3.0, step=0.001, unit="eV", group="result", label=say("Energy above the lowest level", "바닥 준위에서 잰 에너지")))]
     if _first.height:
-        _fields += [("seen", param(built.look, choices=("above", "side"), names=[say("from above", "위에서"), say("from the side", "옆에서")], label=say("Cut seen", "자른 면"))),
-                    ("cut_height", param(round(_top * 0.3, 1), low=0.0, high=float(2 * _top), step=0.1, label=say("Cut at height (nm)", "자르는 높이 (nm)"))),
-                    ("cut_across", param(0.0, low=-float(_side), high=float(_side), step=0.1, label=say("Cut beside the middle by (nm)", "가운데서 옆으로 옮겨 자르기 (nm)")))]
+        _fields += [("seen", param(built.look, choices=("above", "side"), names=[say("from above", "위에서"), say("from the side", "옆에서")], group="result", label=say("Cut seen", "자른 면"))),
+                    ("cut_height", param(round(_top * 0.3, 1), low=0.0, high=float(2 * _top), step=0.1, unit="nm", group="result", label=say("Cut at height", "자르는 높이"))),
+                    ("cut_across", param(0.0, low=-float(_side), high=float(_side), step=0.1, unit="nm", group="result", label=say("Cut beside the middle by", "가운데서 옆으로 옮겨 자르기")))]
     _fields += [("file", program.file()), ("tool", program.draw_with(_tools)), ("scene", program.scene()), *((_n, _k.param(_n)) for _n, _k in built.knobs.items() if _k.more),
-                ("precision", param("double", choices=("double", "single"), names=[say("double (64 bits)", "배정밀도 (64비트)"), say("single (32 bits)", "단정밀도 (32비트)")], more=True,
+                ("precision", param("double", choices=("double", "single"), names=[say("double (64 bits)", "배정밀도 (64비트)"), say("single (32 bits)", "단정밀도 (32비트)")], group="solve",
                                     label=say("Precision of the levels", "준위 셈의 정밀도"), help="single: the levels are filtered in 32 bits and measured in 64")),
-                ("moving", param(True, more=True, label=say("Moving", "움직이기")))]
+                ("moving", param(True, group="result", label=say("Moving", "움직이기")))]
     _Settings = dataclasses.make_dataclass("Settings", [(_n, type(_f.default), _f) for _n, _f in _fields])
 
     class Place(Scene):
@@ -127,6 +127,13 @@ def workbench(built: Built):
         TURN = 2.0
         ERRORS = (*Simulator.ERRORS, TypeError, ArithmeticError, np.linalg.LinAlgError)
         EXAMPLES, VIEWS, TOOLS, Settings, Scene = _examples, VIEWS, _tools, _Settings, Place
+        GROUPS = {"begin": (say("Begin", "시작"), built.title), "device": (say("1  Device", "1  소자"), say("Shapes, materials and voltages, as the code of the device gives them.", "형상, 재료, 전압. 소자 코드의 손잡이 그대로입니다.")),
+                  "scene": (say("2  Place by hand", "2  손으로 더 놓기"), say("A drag on the picture puts more of the material that was put last.", "그림 위를 끌면 마지막 재료로 더 놓입니다.")),
+                  "solve": (say("3  Solution", "3  풀이"), say("Schrödinger and Poisson, until they agree.", "슈뢰딩거와 푸아송을 서로 맞을 때까지 풉니다.")),
+                  "result": (say("4  Result", "4  결과"), say("Which energy, and which cut.", "어느 에너지를, 어느 면에서 볼지."))}
+
+        def unit(self, state, settings):
+            return "nm", 1.0
 
         def made(self, settings, scene):
             _device = built(**{_n: getattr(settings, _n) for _n in built.knobs})
@@ -205,6 +212,8 @@ def workbench(built: Built):
 
         def view(self, state, settings):
             _v, _f = self.VIEWS[settings.show], state.found
+            if state.device.height is None:
+                _v = _v._replace(unit=_v.unit.replace("nm⁻³", "nm⁻²"))
             if settings.show == "potential":
                 return _v._replace(title=_v.title + f" ({_f.fermi:.2f} eV = 0)"), float(np.nanmax(np.abs(self._potential(state)))) or 1.0
             if settings.show in ("wave", "energy"):

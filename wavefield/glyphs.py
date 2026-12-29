@@ -59,6 +59,43 @@ def show(choice):
     return [(np.stack([_x, 0.15 + 0.65 * np.exp(-((_x - 0.5) / 0.16) ** 2)], -1), 1.8, False, RED), ([[0, 0.12], [1, 0.12]], 1, False, GREY)]
 
 
+def _hollow(x, top, wide=0.2, bottom=0.1):
+    """A pillar whose top is hollow, cut through."""
+    _t = np.linspace(np.pi, 2 * np.pi, 16)
+    _dish = np.stack([x + 0.72 * wide / 2 * np.cos(_t), top + 0.45 * wide * np.sin(_t)], -1)
+    return (np.concatenate([[[x - wide / 2, bottom], [x - wide / 2, top]], _dish, [[x + wide / 2, top], [x + wide / 2, bottom]]]), 1, True, None)
+
+
+def tips(choice):
+    """Of the program of the interface: its examples, views and regions."""
+    _ground = ([[0.03, 0.1], [0.97, 0.1]], 1.5, False, GREY)
+    if choice == "one":
+        return [_ground, _hollow(0.5, 0.6), *arrow(0.5, 0.97, 0.5, 0.72, RED, 1.5, 0.1)]
+    if choice == "steps":
+        return [_ground, *(_hollow(_x, _h, 0.15) for _x, _h in ((0.16, 0.38), (0.39, 0.66), (0.62, 0.38), (0.85, 0.66)))]
+    if choice == "octagon":
+        return [(ring(0.5 + 0.38 * np.cos(_a), 0.5 + 0.38 * np.sin(_a), 0.04 + 0.018 * (_i % 4)), 1, True, None) for _i, _a in enumerate(np.arange(8) * np.pi / 4)]
+    if choice == "printed":
+        return [_ground, *(_hollow(_x, _h, 0.05) for _x, _h in ((0.2, 0.5), (0.4, 0.92), (0.6, 0.5), (0.8, 0.92)))]
+    if choice == "shape":
+        return [_ground, ([[0.34, 0.1], [0.42, 0.4], [0.3, 0.7], [0.3, 0.88], [0.4, 0.88], [0.44, 0.74], [0.56, 0.74], [0.6, 0.88], [0.7, 0.88], [0.7, 0.7], [0.58, 0.4], [0.66, 0.1]], 1, True, None)]
+    if choice == "resonant":
+        return [_ground, _hollow(0.5, 0.5, 0.3), *(([[_x, 0.62], [_x, 0.62 + _y]], 1.6, False, RED) for _x, _y in ((0.38, 0.3), (0.44, 0.12), (0.5, 0.06), (0.56, 0.12), (0.62, 0.3)))]
+    if choice == "added":
+        return [_hollow(0.5, 0.45, 0.24), *((ring(0.5, 0.45, _r, turn=np.pi), 1.4, False, RED) for _r in (0.24, 0.36, 0.46))]
+    if choice == "mutual":
+        return [_hollow(0.25, 0.7), _hollow(0.75, 0.7), *arrow(0.42, 0.5, 0.6, 0.5, RED, 1.5, 0.09), *arrow(0.58, 0.32, 0.4, 0.32, BLUE, 1.5, 0.09)]
+    if choice == "tip":
+        return [_hollow(0.5, 0.62, 0.62, 0.0)]
+    if choice == "whole":
+        return [_ground, *(_hollow(_x, _h, 0.12) for _x, _h in ((0.2, 0.45), (0.5, 0.85), (0.8, 0.45)))]
+    if choice == "top":
+        return [(ring(_x, _y, 0.11), 1.6, False, None) for _x in (0.27, 0.73) for _y in (0.27, 0.73)]
+    if choice == "pillar":
+        return [(ring(0.5, 0.5, 0.3), 1, True, None)]
+    return pen()
+
+
 def toward(value):
     _a = np.deg2rad(value)
     _d = 0.42 * np.array([np.cos(_a), np.sin(_a)])

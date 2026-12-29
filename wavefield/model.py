@@ -277,8 +277,11 @@ def sweeping(settings, count=None, rounds=None, cancelled=lambda: False, problem
         _f = np.array(sorted(_known))
         return _f, {_name: np.array([_known[_v][_name] for _v in _f]) for _name in _known[_f[0]]}
 
-    _new = np.linspace(settings.start, settings.stop, count)
-    for _ in range(rounds + 1):
+    # the first round is itself in parts, far apart at first: one frequency may take seconds, and a rough curve is better than none
+    _all = np.linspace(settings.start, settings.stop, count)
+    _parts = [_all[::8], _all[4::8], _all[2::4], _all[1::2]]
+    for _round in range(rounds + len(_parts)):
+        _new = _parts[_round] if _round < len(_parts) else _new
         _jobs = {_sweepers().submit(_one, settings, float(_v), _problem): float(_v) for _v in _new}
         for _job in as_completed(_jobs):
             if cancelled():
@@ -288,6 +291,8 @@ def sweeping(settings, count=None, rounds=None, cancelled=lambda: False, problem
             _known[_jobs[_job]] = _job.result()
         _f, _curves = table()
         yield _f, _curves
+        if _round < len(_parts) - 1:
+            continue
         _add = set()
         for _y in _curves.values():
             for _i in np.flatnonzero((_y[1:-1] > _y[:-2]) & (_y[1:-1] >= _y[2:])) + 1:

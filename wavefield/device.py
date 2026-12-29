@@ -375,7 +375,7 @@ class Knob:
         _step = self.step if self.step is not None or not _number else 1 if isinstance(self.default, int) and isinstance(self.low, int) else 10 ** math.floor(math.log10((self.high - self.low) / 40))
         _whole = _number and isinstance(self.default, int) and _step == 1
         return param(self.default if _whole or not _number else float(self.default), low=self.low, high=self.high, step=_step, choices=self.choices,
-                     label=f"{_label} ({self.unit})" if self.unit else _label, more=self.more)
+                     label=_label, unit=self.unit or "", group="device", more=self.more)
 
 
 def knob(default, low=None, high=None, unit="", label="", step=None, more=False, choices=None):

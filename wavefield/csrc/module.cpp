@@ -1,5 +1,6 @@
 #include "device/python.h"
 #include "grid.h"
+#include "rings.h"
 
 /* wavefield._electrons: what electrons.py calls. */
 namespace {
@@ -134,8 +135,91 @@ PyObject* depth(PyObject*, PyObject* args)
     });
 }
 
+/* (order, r, z, weight) of the nodes of a surface that goes round */
+struct Round
+{
+    Array r, z, weight;
+    wavefield::Surface surface;
+    int turns = 0;
+    static PyObject* part(PyObject* t, int i)
+    {
+        if (!PyTuple_Check(t) || PyTuple_GET_SIZE(t) != 4) throw std::invalid_argument("a surface is (order, r, z, weight)");
+        return PyTuple_GET_ITEM(t, i);
+    }
+    Round(PyObject* t, int m) : r(part(t, 1), "d", 1), z(part(t, 2), "d", 1), weight(part(t, 3), "d", 1), turns(m)
+    {
+        const long order = PyLong_AsLong(part(t, 0));
+        if (order == -1 && PyErr_Occurred()) throw PythonError();
+        const Py_ssize_t count = r.view.shape[0];
+        if (order < 1 || order > wavefield::MOST_NODES || count % order || z.view.shape[0] != count || weight.view.shape[0] != count) throw std::invalid_argument("r, z and weight have a number for each node, and a panel has 1 .. 24 of them");
+        if (m < 0 || m > wavefield::MOST_TURNS) throw std::invalid_argument("0 to 12 turns");
+        surface = {static_cast<int>(count / order), static_cast<int>(order), numbers(r), numbers(z), numbers(weight)};
+    }
+    static const double* numbers(const Array& a) { return static_cast<const double*>(a.view.buf); }
+};
+
+template <typename T>
+T* filled(const Array& a, Py_ssize_t numbers)
+{
+    if (a.view.readonly || a.view.len != numbers * static_cast<Py_ssize_t>(sizeof(T))) throw std::invalid_argument("the array that is written to has another size, or is read-only");
+    return static_cast<T*>(a.view.buf);
+}
+
+PyObject* normal_field(PyObject*, PyObject* args)
+{
+    return guarded([&]() -> PyObject*
+    {
+        PyObject *surface, *at, *out;
+        int turns, threads;
+        if (!PyArg_ParseTuple(args, "OiOOi", &surface, &turns, &at, &out, &threads)) throw PythonError();
+        const Round s(surface, turns);
+        const Array a(at, "d", 2), o(out, "d", 3);
+        if (a.view.shape[0] != 4) throw std::invalid_argument("the targets are r, z and the normal's r, z");
+        const Py_ssize_t count = a.view.shape[1];
+        double* const to = filled<double>(o, (turns + 1) * count * s.surface.nodes());
+        const double* const from = Round::numbers(a);
+        { const LibM00nnyNoGILScope without; wavefield::normal_field(s.surface, turns, count, from, from + count, from + 2 * count, from + 3 * count, to, threads); }
+        Py_RETURN_NONE;
+    });
+}
+
+PyObject* normal_far(PyObject*, PyObject* args)
+{
+    return guarded([&]() -> PyObject*
+    {
+        PyObject *surface, *places, *normals, *out;
+        int turns, threads;
+        if (!PyArg_ParseTuple(args, "OiOOOi", &surface, &turns, &places, &normals, &out, &threads)) throw PythonError();
+        const Round s(surface, turns);
+        const Array p(places, "d", 2), n(normals, "d", 2), o(out, "Zd", 3);
+        if (p.view.shape[1] != 3 || n.view.len != p.view.len) throw std::invalid_argument("places and normals are rows of x, y, z");
+        auto* const to = filled<wavefield::Complex>(o, p.view.shape[0] * s.surface.nodes() * (2 * turns + 1));
+        { const LibM00nnyNoGILScope without; wavefield::normal_far(s.surface, turns, p.view.shape[0], Round::numbers(p), Round::numbers(n), to, threads); }
+        Py_RETURN_NONE;
+    });
+}
+
+PyObject* field(PyObject*, PyObject* args)
+{
+    return guarded([&]() -> PyObject*
+    {
+        PyObject *surface, *density, *places, *out;
+        int turns, threads;
+        if (!PyArg_ParseTuple(args, "OiOOOi", &surface, &turns, &density, &places, &out, &threads)) throw PythonError();
+        const Round s(surface, turns);
+        const Array d(density, "Zd", 2), p(places, "d", 2), o(out, "Zd", 2);
+        if (p.view.shape[1] != 3 || d.view.shape[0] != s.surface.nodes() || d.view.shape[1] != 2 * turns + 1) throw std::invalid_argument("a density is [nodes][2 turns + 1], and places are rows of x, y, z");
+        auto* const to = filled<wavefield::Complex>(o, p.view.shape[0] * 4);
+        { const LibM00nnyNoGILScope without; wavefield::field(s.surface, turns, static_cast<const wavefield::Complex*>(d.view.buf), p.view.shape[0], Round::numbers(p), to, threads); }
+        Py_RETURN_NONE;
+    });
+}
+
 PyMethodDef methods[] =
 {
+    {"normal_field", normal_field, METH_VARARGS, "(surface, turns, targets [4][n], out [turns + 1][n][nodes], threads): the field along the normal of a density 1 at each node; surface: (order, r, z, weight)."},
+    {"normal_far",   normal_far,   METH_VARARGS, "(surface, turns, places [n][3], normals [n][3], out [n][nodes][2 turns + 1], threads): the same at places far from it."},
+    {"field",        field,        METH_VARARGS, "(surface, turns, density [nodes][2 turns + 1], places [n][3], out [n][4], threads): adds the potential and the field."},
     {"filter", filter, METH_VARARGS, "(matrix, block, degree, bottom, cut, top, single, threads): leaves of each row what lies below cut."},
     {"apply",  apply,  METH_VARARGS, "(matrix, block, out, threads): the matrix times each row."},
     {"solve",  solve,  METH_VARARGS, "(matrix, right, x, tolerance, most, floating, threads) -> (turns, what is left)"},
@@ -147,7 +231,7 @@ PyModuleDef Electrons_Module =
 {
     .m_base    = PyModuleDef_HEAD_INIT,
     .m_name    = "_electrons",
-    .m_doc     = "The matrix of electrons and of their field on the cells of a box",
+    .m_doc     = "The matrix of electrons and of their field on the cells of a box, and the charge on surfaces that go round",
     .m_size    = -1,
     .m_methods = methods,
 };

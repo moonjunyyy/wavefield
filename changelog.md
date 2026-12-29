@@ -1,5 +1,13 @@
 # 바뀐 것
 
+## 0.5.0
+
+- 계면: `python -m wavefield` 는 이제 접지된 바닥 위 기둥들에 **위에서 전계를 걸었을 때** 계면에 생기는 전하와 전위 · 전계를 푼다(`wavefield/interface.py`, `tips.py`). 위와 옆은 열려 있다. 오목한 윗면과 테두리의 곡률, 높낮이, 배치, 도체 · 유전체 · 음의 유전율(계면 공명). 길이는 µm, 전위는 V, 전계는 V/µm.
+- 형상 · 배치 · 재료 · 거는 전계는 **스크립트**(파이썬)로 적는다(`wavefield/build.py`): `pillar`, `turned`, `put`, `dielectric`, `rows`, `around`. 창 왼쪽이 편집기이고, `python -m wavefield my.py` 로 연 파일은 다른 편집기에서 저장할 때마다 다시 풀린다.
+- 벽 둘레의 파동은 `python -m wavefield wave` 로 옮겼다(예전의 `shape`, `arrangement`, `pillars` 는 그대로). 전계가 아니라 크기 1 인 파동을 보낸 그림이라는 것을 화면에 적고, 그림의 1 이 몇 µm 인지(`--spacing`)를 받아 자와 파장을 µm, THz 로 적는다.
+- 훑는 곡선은 성긴 것부터 그려 채워 간다. 전에는 첫 96개 주파수를 다 풀 때까지 아무것도 보이지 않아, 높이가 다른 기둥이 섞이면 몇 분이 걸렸다.
+- 파동과 전자의 창: 형상, 배치, 거는 것, 결과의 순서로 단계가 있다. m00nny_utils 1.4 가 필요하다.
+
 ## 0.4.1
 
 - 폴리머 `cmc`, `pvp`, 둘의 `blend`, 덮은 CMC `carboxymethyl(ds, ph, outward)`, 점 `cadmium_sulfide`.

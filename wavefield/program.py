@@ -1,5 +1,7 @@
 """The program: the wave as a simulator (m00nny_utils.simulator): its scenes, what is shown of it, the sweep under it."""
 import dataclasses
+import os
+import re
 import sys
 
 import numpy as np
@@ -25,8 +27,8 @@ EXAMPLES = {_k: Example(_n, _t, glyphs.example(_k)) for _k, _n, _t in (
     ("pillars", say("pillars", "기둥"), "pattern lattice\n" + _HIGH),
     ("steps", say("low, high", "높낮이"), "pattern lattice\nheights 1,2\nhollow 0.5\n" + _HIGH),
     ("own", say("mine", "내 것"), ""))}
-VIEWS = {"wave": View(say("wave", "파동"), say("The wave", "파동"), say("trough", "골"), "", say("crest", "마루"), False, glyphs.show("wave")),
-         "strength": View(say("strength", "세기"), say("How strong it is", "파동의 세기"), say("still", "잔잔"), "", say("strong", "셈"), True, glyphs.show("strength"))}
+VIEWS = {"wave": View(say("wave", "파동"), say("The wave (what is sent in: 1)", "파동 (보낸 것이 1)"), say("trough", "골"), "", say("crest", "마루"), False, glyphs.show("wave")),
+         "strength": View(say("strength", "세기"), say("Size of the wave (what is sent in: 1)", "파동의 크기 (보낸 것이 1)"), say("still", "잔잔"), "", say("strong", "셈"), True, glyphs.show("strength"))}
 TOOLS = {_k: Simulator.TOOLS[_k] for _k in ("circle", "box", "line", "erase")} | {"toward": Tool(say("wave", "파동 방향"), glyphs.tool("toward"))}
 TOOLS["erase"] = TOOLS.pop("erase")             # the last
 _KOREAN = {"outline": "윤곽", "outline_file": "윤곽 파일", "parts": "변이나 팔의 수", "thickness": "팔 두께", "opened": "펴진 정도", "depth": "파인 깊이", "start": "훑기 시작",
@@ -36,26 +38,40 @@ _KOREAN = {"outline": "윤곽", "outline_file": "윤곽 파일", "parts": "변�
            "level": "자르는 높이"}
 
 
+GROUPS = {
+    "begin": (say("Begin", "시작"), say("Take an example, then change it below.", "예를 하나 고른 뒤 아래 단계에서 바꿉니다.")),
+    "shape": (say("1  Shape", "1  형상"), say("The outline of a wall, and its height if it stands on a ground.", "벽의 윤곽, 바닥에 세우면 높이까지.")),
+    "place": (say("2  Arrangement", "2  배치"), say("What stands beside what is placed by hand. A distance of 1 is as long as is said here.", "손으로 놓은 것 말고 늘어놓을 것. 그림의 1 이 얼마인지도 여기서 정합니다.")),
+    "wall": (say("3  At the wall", "3  벽 조건"), say("What the wave does at an ideal wall.", "이상적인 벽에서 파동이 어떻게 되는지.")),
+    "applied": (say("4  The wave sent in", "4  보내는 파동"), say("A plane wave of size 1. No field is put on: for that, start the program of the interface (python -m wavefield).", "크기 1 인 평면파를 보냅니다. 전계를 거는 것이 아닙니다. 그것은 계면 프로그램(python -m wavefield)입니다.")),
+    "result": (say("5  Result", "5  결과"), say("Which cut is seen, and over what the curve sweeps.", "어느 면을 볼지, 곡선이 어디를 훑을지.")),
+    "scene": (say("Place by hand", "손으로 놓기"), say("A drag on the picture puts a wall; the text has every line of it.", "그림 위를 끌면 벽이 놓입니다. 글에는 모든 설정이 한 줄씩 있습니다."))}
+_GROUP = {_n: _g for _g, _all in {
+    "shape": "outline outline_file parts thickness opened depth height heights hollow order size", "place": "columns rows slant sides rings twist places_file shift turn seed",
+    "wall": "ground", "applied": "tilt", "result": "cut offset level start window moving"}.items() for _n in _all.split()}
+
+
 def _own(name, field=None, **more):
     """A setting of the pillars, which have all of them, folded away."""
     _p = next(_p for _p in program.describe(PillarSettings) if _p.name == (field or name))
-    return of(PillarSettings, field or name, **{"more": True, "label": say(_p.label, _KOREAN.get(name, _p.label))} | more)
+    return of(PillarSettings, field or name, **{"group": _GROUP[name], "label": say(_p.label, _KOREAN.get(name, _p.label))} | more)
 
 
 @dataclasses.dataclass
 class ProgramSettings:
     example: str = program.begin_with(EXAMPLES)
     show: str = program.look_at(VIEWS)
-    frequency: float = of(PillarSettings, "frequency", glyph=glyphs.frequency, label=say("Length 1 / wavelength", "길이 1 / 파장"))
-    direction: float = of(PillarSettings, "direction", glyph=glyphs.toward, label=say("Wave goes toward (degrees)", "파동이 가는 쪽 (도)"))
-    wall: str = of(PillarSettings, "wall", tiles=True, glyph=glyphs.wall, names=[say("held at 0", "0 으로 고정"), say("free", "자유")], label=say("At the wall", "벽에서"))
+    frequency: float = of(PillarSettings, "frequency", group="applied", glyph=glyphs.frequency, label=say("Length 1 / wavelength", "길이 1 / 파장"))
+    direction: float = of(PillarSettings, "direction", group="applied", unit="°", glyph=glyphs.toward, label=say("Wave goes toward ", "파동이 가는 쪽"))
+    wall: str = of(PillarSettings, "wall", tiles=True, group="wall", glyph=glyphs.wall, names=[say("held at 0", "0 으로 고정"), say("free", "자유")], label=say("At the wall", "벽에서"))
     file: bool = program.file()
     tool: str = program.draw_with(TOOLS)
     scene: str = program.scene()
-    pattern: str = param("none", choices=("none", "one", "lattice", "rings", "file"), more=True, label=say("Arrangement", "배치"),
+    pattern: str = param("none", choices=("none", "one", "lattice", "rings", "file"), group="place", label=say("Arrangement", "배치"),
                          names=[say("only what is placed", "놓은 것만"), say("one", "하나"), say("lattice", "격자"), say("rings", "고리"), say("file", "파일")],
                          help="What stands there beside what the scene places")
-    standing: bool = param(False, more=True, label=say("Of finite height, on a ground", "높이가 있고 바닥에 섬"))
+    standing: bool = param(False, group="shape", label=say("Of finite height, on a ground", "높이가 있고 바닥에 섬"))
+    spacing: float = param(5.0, low=0.001, high=1e6, log=True, unit="µm", group="place", label=say("A distance of 1 in the picture is", "그림의 1 (이웃 간격)"), help="The equation has no size of its own; this is what the ruler and the wavelength are told in")
     columns: int = _own("columns")
     rows: int = _own("rows")
     slant: float = _own("slant")
@@ -69,7 +85,7 @@ class ProgramSettings:
     thickness: float = _own("thickness")
     opened: float = _own("opened")
     depth: float = _own("depth")
-    size: float = of(ArrangementSettings, "size", more=True, label=say("Radius / spacing", "반지름 / 간격"))
+    size: float = of(ArrangementSettings, "size", group="shape", label=say("Radius / spacing", "반지름 / 간격"))
     order: str = _own("order")
     height: float = _own("height")
     heights: str = _own("heights")
@@ -83,7 +99,7 @@ class ProgramSettings:
     turn: float = _own("turn")
     seed: int = _own("seed")
     start: float = _own("start")
-    stop: float = of(ArrangementSettings, "stop", more=True, label=say("Sweep to", "훑기 끝"))
+    stop: float = of(ArrangementSettings, "stop", group="result", label=say("Sweep to", "훑기 끝"))
     window: float = _own("window")
     moving: bool = _own("moving")
 
@@ -102,9 +118,9 @@ class Wavefield(Simulator):
     NAME, TITLE = "wavefield", say("A wave around walls", "벽 둘레의 파동")
     DESCRIPTION = "Solves (laplacian + k^2) psi = 0 around walls. A first word shape, arrangement or pillars takes the settings such a program begins with."
     X_LABEL, Y_LABEL = say("Length 1 / wavelength", "길이 1 / 파장"), say("Wall signal", "벽의 신호")
-    EXAMPLES, VIEWS, TOOLS, FIRST = EXAMPLES, VIEWS, TOOLS, "circle"
+    EXAMPLES, VIEWS, TOOLS, GROUPS, FIRST = EXAMPLES, VIEWS, TOOLS, GROUPS, "circle"
     Settings, Scene = ProgramSettings, Scene
-    LOOKS = Simulator.LOOKS | {"moving"}        # change how it is shown, not what is solved
+    LOOKS = Simulator.LOOKS | {"moving", "spacing"}        # change how it is shown, not what is solved
     RESET = frozenset(ProgramSettings.__dataclass_fields__) - LOOKS - {"example", "scene", "file", "tool"}
     UNTRACED = frozenset({"frequency", "window", "cut", "offset", "level"})
     TURN = 2.0
@@ -185,8 +201,12 @@ class Wavefield(Simulator):
     def _side(state):
         return state is not None and isinstance(state.kind, PillarSettings) and state.kind.cut == "side"
 
+    def unit(self, state, settings):
+        return "µm", settings.spacing
+
     def report(self, state, settings):
-        return model.report(state.kind, state.wave)
+        _long = settings.spacing / settings.frequency
+        return say(f"Wavelength {_long:.4g} µm (light: {299.792458 / _long:.4g} THz). ", f"파장 {_long:.4g} µm (빛이면 {299.792458 / _long:.4g} THz). ") + model.report(state.kind, state.wave)
 
     def marker(self, settings):
         return settings.frequency
@@ -222,9 +242,19 @@ class Wavefield(Simulator):
 
 
 def main(argv=None):
-    """The wave around walls; or, when the first word is a device (devices/, or a .py file), its electrons."""
+    """What the interface of pillars makes of a field put on them; a script (build.py) says what stands there; or, by the first word, a wave around walls (wave, or one of OLD), or a
+    device and its electrons (devices/, or a .py file)."""
     _words = list(sys.argv[1:] if argv is None else argv)
-    if _words and not _words[0].startswith("-") and _words[0] not in OLD:
+    if _words and _words[0] == "wave":
+        return Wavefield().main(_words[1:])
+    if _words and _words[0] in OLD:
+        return Wavefield().main(_words)
+    if _words and _words[0].endswith(".py") and os.path.isfile(_words[0]):
+        with open(_words[0], encoding="utf-8") as f:
+            _device = re.search(r"(?m)^@device\b", f.read())
+        if not _device:                         # a script of the interface
+            _words = ["--scene", *_words]
+    if _words and not _words[0].startswith("-"):
         from .workbench import DEVICES, found_in, workbench
         try:
             _built = found_in(_words[0])
@@ -233,6 +263,7 @@ def main(argv=None):
             return 2
         if _built is not None:
             return workbench(_built).main(_words[1:])
-        print(say(f"wavefield: '{_words[0]}' is no device; there are {', '.join(DEVICES)}, or give a .py file", f"wavefield: '{_words[0]}' 은(는) 모르는 소자입니다. {', '.join(DEVICES)} 이 있고, .py 파일을 줄 수도 있습니다"), file=sys.stderr)
+        print(say(f"wavefield: '{_words[0]}' is no device; there are wave, {', '.join(DEVICES)}, or give a .py file", f"wavefield: '{_words[0]}' 은(는) 모르는 말입니다. wave 와 소자 {', '.join(DEVICES)} 이 있고, .py 파일을 줄 수도 있습니다"), file=sys.stderr)
         return 2
-    return Wavefield().main(_words)
+    from .tips import Tips
+    return Tips().main(_words)
