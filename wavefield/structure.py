@@ -18,6 +18,7 @@ from .boxes import SIDES, Box
 from .light import Plane, Space, index
 from .materials import Material
 from .states import ELECTRON, States, going_round, inside_of, winding
+from .tree import WaveTree
 
 
 @dataclasses.dataclass(frozen=True)
@@ -474,7 +475,7 @@ def charges(met):
     return {_n: _v * _one for _n, _v in _b.charge().items()}, "C" if _whole else "C/µm"
 
 
-class StructureProgram(Simulator):
+class StructureProgram(WaveTree, Simulator):
     MEASURES = {"field": say("the strongest field", "가장 센 전계"), "charge": say("the charge on each conductor", "도체마다의 전하"), "levels": say("the lowest levels of the wave", "파동의 낮은 준위"), "light": say("shares of the light, or widths", "빛의 몫, 또는 폭")}
     NAME, TITLE = "wavefield", say("Fields and waves in a structure", "구조 안의 전계와 파동")
     DESCRIPTION = "A structure written as a deck (size, region, contact): its potential and field, the waves of an electron in it, light on it."
