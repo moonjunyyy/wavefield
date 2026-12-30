@@ -37,7 +37,7 @@ class WaveTree:
             Branch("mesh", self.WORD_NAMES["mesh"], ("mesh",), True, note=lambda _s: (say("by itself", "자동") if _s.most is None else f"{_s.most:g} {_s.length}") + (say(", cylindrical", ", 축 대칭") if _s.cylindrical else "")),
             Branch("finer", say("Finer cells", "더 촘촘한 곳"), ("refine",)),
             Branch("measured", self.WORD_NAMES["measure"], ("measure",), text=say("What is drawn against a sweep: h = sweep(\"height\", 2, 14, 13) in the script.", "sweep 에 대해 그릴 값. 훑을 수는 스크립트에 h = sweep(\"높이\", 2, 14, 13) 처럼 적습니다.")),
-            Branch("result", say("Results", "결과"), params=("show", "state", "above", "height", "depth", "graph", "cut", "surface", "levels", "mesh", "names", "seen")),
+            Branch("result", say("Results", "결과"), params=("show", "colors", "most", "state", "above", "height", "depth", "graph", "cut", "surface", "levels", "mesh", "names", "seen")),
             Branch("help", say("Words of the script", "스크립트에 쓰는 말"), text=self.GROUPS["words"][1])]
 
     def fields(self, word, scene):
@@ -104,7 +104,7 @@ class WaveTree:
                 "polygon": f'polygon("{name}", gold, [({_n(_x - _s / 2)}, {_n(_y - _s / 2)}), ({_n(_x + _s / 2)}, {_n(_y - _s / 2)}), ({_n(_x)}, {_n(_y + _s / 2)})])',
                 "cylinder": f'cylinder("{name}", gold, at=({_n(_x)}, {_n(round(sum(scene.sizes.get("z", (0, 0))) / 2 / _s) * _s)}), diameter={_n(_s)}, y=({_n(_y0)}, {_n(_y0 + 2 * _s)}))',
                 "tilt": f'tilt("{scene.regions[-1].name if scene.regions else ""}", 10)', "contact": f'contact("{_on}", {0 if not scene.powered else 1})', "refine": f"refine(step={_n(_s / 20)}, {_box})",
-                "measure": f'measure("{self.usual(scene)[0]}")'}.get(word) or re.sub("[‹›]", "", self.Scene.HELP[word].line)
+                "wave": "wave()", "measure": f'measure("{self.usual(scene)[0]}")'}.get(word) or re.sub("[‹›]", "", self.Scene.HELP[word].line)
 
     # ── what follows from it ──
 

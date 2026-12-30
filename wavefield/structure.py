@@ -208,6 +208,8 @@ class Settings:
     whole: bool = param(False, button=True, group="bar", label=say("Whole", "전체 보기"))
     tool: str = param("select", choices=tuple(TOOLS), names=[_t.name for _t in TOOLS.values()], tiles=True, glyph=lambda _c: TOOLS[_c].glyph or glyphs.standard(_c), group="bar", label=say("A drag", "끌면"),
                       help="What a drag on the picture does; a box, a circle or a line becomes a line of the script")
+    colors: str = program.colors()
+    most: float = program.most()
     seen: str = param("", group="result", more=True, label=say("Part that is seen: x0, x1, y0, y1", "보이는 부분: x0, x1, y0, y1"), help="Empty: all of the box")
     mesh: bool = param(False, group="result", label=say("Mesh", "메시"))
     levels: bool = param(True, group="result", label=say("Lines of equal potential", "등전위선"))
@@ -225,6 +227,9 @@ class Structure(Deck):
     WORDS = (*Deck.WORDS, "contact", "side", "mesh", "refine", "ambient", "unit", "wave", "light")
     NAMES = {**STUFF, "material": material}
     LOW, SIDE, SIDES = 0.0, 1.0, SIDES
+    ALSO = {"contact": "voltage electrode potential ground bias 전압 전극 전위 접지 바이어스", "side": "boundary edge open mirror repeat periodic 경계 경계조건 주기 거울 변", "mesh": "grid resolution fine 격자 해상도 메시",
+            "refine": "grid finer resolution local 격자 촘촘 세밀", "ambient": "air vacuum water around 주변 공기 진공 매질", "unit": "nm um length 단위 길이 나노", "light": "optics wavelength laser plasmon infrared 빛 광학 파장 레이저 플라즈몬 적외선",
+            "wave": "electron schrodinger wavefunction quantum state level tunnel orbital 전자 파동 파동함수 슈뢰딩거 양자 준위 상태 확률"}
     HELP = {
         "measure": Help('measure("‹charge›")', say("What is drawn against the sweep: \"field\", \"charge\", \"levels\", \"light\", or your own: measure(\"tip\", lambda s: s.field(3, 10), unit=\"V/µm\")",
                                                    "sweep 에 대해 그릴 값: \"field\"(가장 센 전계), \"charge\"(전하), \"levels\"(준위), \"light\"(빛). 내 것은 measure(\"끝\", lambda s: s.field(3, 10), unit=\"V/µm\")"),
@@ -482,7 +487,7 @@ class StructureProgram(WaveTree, Simulator):
     X_LABEL, Y_LABEL = "x (µm)", ""
     EXAMPLES, VIEWS, TOOLS, GROUPS, FIRST, SCRIPT, PANEL = EXAMPLES, VIEWS, TOOLS, GROUPS, "post", ".py", 520
     Settings, Scene = Settings, Structure
-    LOOKS = Simulator.LOOKS | {"seen", "mesh", "levels", "names", "graph", "cut", "surface", "depth", "state", "above", "height"}
+    LOOKS = Simulator.LOOKS | {"seen", "mesh", "levels", "names", "graph", "cut", "surface", "depth", "state", "above", "height", "colors", "most"}
     ERRORS = (*Simulator.ERRORS, np.linalg.LinAlgError, MemoryError)
     SIZE = 1480, 960
 
@@ -649,6 +654,15 @@ class StructureProgram(WaveTree, Simulator):
         _v, _metal = self._over(state, settings, *self._places(state, settings, fine))
         return np.where(_metal, np.nan, _v)
 
+    def lacking(self, settings, scene):
+        if settings.show == "chance" and not scene.waves or settings.show == "phase" and not scene.waves and not scene.beam:
+            return "wave", say("No wave of an electron is asked for", "전자의 파동을 풀라는 말이 없습니다"), "ring"
+        if settings.show in ("glow", "beam") and not scene.beam:
+            return "light", say("No light is put on", "비춘 빛이 없습니다"), "light"
+        if settings.show in ("strength", "potential") and not scene.powered:
+            return "contact", say("No voltage is put on", "건 전압이 없습니다"), "post"
+        return None
+
     def view(self, state, settings):
         _show = self._shown(state, settings)
         _v = self.VIEWS[_show]
@@ -752,6 +766,8 @@ class StructureProgram(WaveTree, Simulator):
             return say("Wavelength (µm)", "파장 (µm)"), say("Of the light: share, or width / area", "빛의 몫, 또는 폭 / 넓이")
         if settings.graph == "interface" and settings.show in ("glow", "beam"):
             return say("Along the interface (µm)", "계면을 따라 (µm)"), say("|E|² beside it", "계면 바로 바깥 |E|²")
+        if settings.graph == "interface" and settings.show in ("chance", "phase"):
+            return say("Along the interface (µm)", "계면을 따라 (µm)"), _y
         if settings.graph == "interface":
             return say("Along the interface (µm)", "계면을 따라 (µm)"), say("Field beside it (V/µm)", "계면 바로 바깥 전계 (V/µm)")
         return ("x (µm)" if settings.graph == "across" else "y (µm)"), _y
@@ -797,7 +813,7 @@ class StructureProgram(WaveTree, Simulator):
                 _way = (_p[_k + 1] - _p[_k]) / (_s[_k + 1] - _s[_k])[:, None]
                 _x, _y = (np.interp(_t, _s, _p[:, _i]) for _i in (0, 1))
                 _out = min(np.diff(_f).min() for _f in self._faces(state, False)) if state.box or state.solved or state.states else 1e-3 * _s[-1]
-                _v, _metal = self._over(state, dataclasses.replace(settings, show="strength", above=False), _x + _out * _way[:, 1], _y - _out * _way[:, 0])
+                _v, _metal = self._over(state, dataclasses.replace(settings, show=settings.show if settings.show in ("chance", "phase") else "strength", above=False), _x + _out * _way[:, 1], _y - _out * _way[:, 0])
                 _in = (_x > _d.sizes["x"][0] + _out) & (_y > _d.sizes["y"][0] + _out) & ~_metal
                 _drawn.append((_t[_in], np.nan_to_num(_v[_in]), _r.name))
         return _drawn
