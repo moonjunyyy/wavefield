@@ -8,6 +8,7 @@ from m00nny_utils.simulator import lines, program
 from m00nny_utils.simulator.deck import Deck, DeckError, pair
 from m00nny_utils.simulator.help import Help
 from m00nny_utils.simulator.program import Example, Simulator, Tool, View
+from m00nny_utils.simulator.sweep import Measure
 from m00nny_utils.util.params import param
 from m00nny_utils.util.units import prefixed, said
 from m00nny_utils.util.words import say
@@ -71,6 +72,18 @@ region("cup",  air,  x=(0, 0.35), y=(9.7, 10.2), round=0.1)
 contact("bottom", 0)
 contact("post", 0)
 contact("top", 30)
+"""),
+    ("heights", "steps", say("a post, higher and higher", "기둥 높이 바꿔 보기"), """size(x=20, y=30)
+mesh(0.8, cylindrical=True)
+
+h = sweep(""" + say('"height"', '"높이"') + """, 2, 14, 13, unit="µm")      """ + say("# the graph below; click it", "# 아래 그래프. 눌러 보기") + """
+region("post", gold, x=(0, 0.5), y=(0, h), round=0.1)
+
+contact("bottom", 0)
+contact("post", 0)
+contact("top", 30)
+
+measure(""" + say('"above the tip"', '"끝 바로 위"') + """, lambda s: s.field(0, h + 0.1), unit="V/µm")
 """),
     ("gate", "added", say("gate stack", "게이트 적층"), """size(x=2, y=1.2)
 
@@ -198,7 +211,7 @@ class Settings:
     mesh: bool = param(False, group="result", label=say("Mesh", "메시"))
     levels: bool = param(True, group="result", label=say("Lines of equal potential", "등전위선"))
     names: bool = param(True, group="result", label=say("Names and voltages", "이름과 전압"))
-    graph: str = param("interface", choices=("across", "up", "interface", "flux", "spectrum"), names=[say("along x, at a height", "x 를 따라 (가로로 자름)"), say("along y, at an x", "y 를 따라 (세로로 자름)"), say("along an interface", "계면을 따라"), say("levels against a flux through the ring", "고리를 지나는 자속에 준위가 움직인 양"), say("spectrum of the light", "빛의 스펙트럼")], group="result", label=say("Curve", "아래 곡선"))
+    graph: str = param("interface", choices=("across", "up", "interface", "flux", "spectrum", "sweep"), names=[say("along x, at a height", "x 를 따라 (가로로 자름)"), say("along y, at an x", "y 를 따라 (세로로 자름)"), say("along an interface", "계면을 따라"), say("levels against a flux through the ring", "고리를 지나는 자속에 준위가 움직인 양"), say("spectrum of the light", "빛의 스펙트럼"), say("against the sweep of the script", "sweep 에 따른 값")], group="result", label=say("Curve", "아래 곡선"))
     state: int = param(1, low=1, high=24, group="result", label=say("State", "몇 번째 상태"), help="Of the wave, from the lowest")
     cut: float = param(0.0, group="result", step=0.001, label=say("Cut at", "자르는 자리"), help="Or click the picture")
     surface: str = param("", group="result", label=say("Interface of the region", "계면을 볼 영역"), help="Its name; empty: the last conductor of the script")
@@ -212,6 +225,9 @@ class Structure(Deck):
     NAMES = {**STUFF, "material": material}
     LOW, SIDE, SIDES = 0.0, 1.0, SIDES
     HELP = {
+        "measure": Help('measure("‹charge›")', say("What is drawn against the sweep: \"field\", \"charge\", \"levels\", \"light\", or your own: measure(\"tip\", lambda s: s.field(3, 10), unit=\"V/µm\")",
+                                                   "sweep 에 대해 그릴 값: \"field\"(가장 센 전계), \"charge\"(전하), \"levels\"(준위), \"light\"(빛). 내 것은 measure(\"끝\", lambda s: s.field(3, 10), unit=\"V/µm\")"),
+                        what=say("s has field(x, y), volts(x, y), charge(\"name\"), levels, light", "s 에는 field(x, y), volts(x, y), charge(\"이름\"), levels, light 가 있습니다"), unit=say("of what is measured", "잰 값의 단위")),
         "contact": Help('contact("‹name›", ‹0›)', say("Volts on a region or on a side of the box.", "영역이나 상자의 변에 전압을 겁니다."), name=say("a region, or a side: left, right, bottom, top, front, back", "영역, 또는 변: left, right, bottom, top, front, back"), volts="V"),
         "side": Help('side(left="‹mirror›", right="‹mirror›")', say("What a side without a contact is.", "접점이 없는 변을 어떻게 볼지."), **dict.fromkeys(SIDES, say('"open", "mirror" or "repeat"', '"open"(열림), "mirror"(거울), "repeat"(되풀이)'))),
         "mesh": Help("mesh(‹0.2›)", say("The largest cell; edges are finer by themselves.", "가장 큰 칸. 모서리는 알아서 촘촘해집니다."), step=say("in the unit of the lengths", "길이의 단위로"), cylindrical=say("True: turned about x = 0", "True 면 x = 0 둘레로 돌린 구조")),
@@ -424,7 +440,42 @@ class Met:
     turned: tuple = None                        # (fluxes in quanta, energies [flux][level])
 
 
+class Probe:
+    """What a script measures with: s.field(x, y), s.volts(x, y), s.charge("gate"), s.levels[0], s.light.absorbed."""
+
+    def __init__(self, met):
+        self.met, self.levels, self.light = met, met.energies, met.light
+
+    def _box(self):
+        if self.met.box is None:
+            raise DeckError(NOTHING_ON)
+        return self.met.box
+
+    def field(self, x, y, z=None):
+        _b = self._box()
+        return float(_b.at(np.sqrt((_b.strength()[0] ** 2).sum(0)), *(None if _v is None else np.array([float(_v)]) for _v in (x, y, z)), _b._metal)[0])
+
+    def volts(self, x, y, z=None):
+        _b = self._box()
+        return float(_b.at(_b.volts, *(None if _v is None else np.array([float(_v)]) for _v in (x, y, z)))[0])
+
+    def charge(self, name):
+        """C, or C for each µm of depth."""
+        _all = charges(self.met)[0]
+        if name not in _all:
+            raise DeckError(say(f"there is no conductor '{name}'; there are ", f"'{name}' 이라는 도체가 없습니다. 있는 것: ") + ", ".join(_all))
+        return _all[name]
+
+
+def charges(met):
+    """({name: C}, the unit)."""
+    _b, _whole = met.box, "z" in met.box.axes or met.box.round
+    _one = 1e-3 if met.deck.length == "nm" and _whole else 1.0
+    return {_n: _v * _one for _n, _v in _b.charge().items()}, "C" if _whole else "C/µm"
+
+
 class StructureProgram(Simulator):
+    MEASURES = {"field": say("the strongest field", "가장 센 전계"), "charge": say("the charge on each conductor", "도체마다의 전하"), "levels": say("the lowest levels of the wave", "파동의 낮은 준위"), "light": say("shares of the light, or widths", "빛의 몫, 또는 폭")}
     NAME, TITLE = "wavefield", say("Fields and waves in a structure", "구조 안의 전계와 파동")
     DESCRIPTION = "A structure written as a deck (size, region, contact): its potential and field, the waves of an electron in it, light on it."
     X_LABEL, Y_LABEL = "x (µm)", ""
@@ -460,6 +511,36 @@ class StructureProgram(Simulator):
             for _l in scene.beam["spectrum"]:
                 _all.append((_l, scene.lit(_l).solve()))
                 yield dataclasses.replace(_met, spectrum=list(_all)), 0.0
+
+    # ── what a sweep draws ──
+
+    def usual(self, scene):
+        return ("light",) if scene.beam else ("levels",) if scene.waves else ("field",)
+
+    def settled(self, settings, scene, cancelled):
+        for _met, _ in self.play(settings, scene, None):        # what comes after these, a spectrum or a flux, is not measured
+            if cancelled() or ((_met.light is not None or not scene.beam) and (_met.energies is not None or not scene.waves)):
+                return _met
+
+    def measures(self, state, settings, names):
+        _all, _u = {}, state.deck.length
+        if state.box is not None:
+            _b = state.box
+            if "field" in names:
+                _all["field"] = Measure(say("Strongest field", "가장 센 전계"), f"V/{_u}", {say("strongest field", "가장 센 전계"): float(np.where(_b.within, _b.strength()[1], 0).max())})
+            if "charge" in names:
+                _q, _unit = charges(state)
+                _all["charge"] = Measure(say("Charge", "전하"), _unit, _q, True)
+        if state.energies is not None:
+            _all["levels"] = Measure(say("Level", "준위"), "eV", {str(_i + 1): _e for _i, _e in enumerate(state.energies[:6])})
+        if state.light is not None:
+            _said = {"reflected": say("reflected", "반사"), "passed": say("passed", "투과"), "scattered": say("scattered", "산란"), "absorbed": say("absorbed", "흡수")}
+            _all["light"] = Measure(say("Of the light", "빛의 몫") if state.light.reflected is not None else say("Width or area", "폭 또는 넓이"), "" if state.light.reflected is not None else _u if "z" not in state.deck.sizes else f"{_u}²",
+                                    {_n: getattr(state.light, _k) for _k, _n in _said.items() if getattr(state.light, _k) is not None})
+        return {_k: _m for _k, _m in _all.items() if _k in names}
+
+    def probe(self, state):
+        return Probe(state)
 
     # ── what is shown ──
 

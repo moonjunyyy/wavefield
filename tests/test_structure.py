@@ -139,3 +139,14 @@ def user(window, until):
 
 if __name__ == "__main__":
     use(StructureProgram(), Settings(scene='size(x=6, y=5)\nregion("post", gold, x=(2, 2.5), y=(0, 2))\ncontact("bottom", 0)\ncontact("post", 0)\ncontact("top", 5)\n'), user, sys.argv[1])
+
+
+def test_a_sweep_measures_what_each_value_makes():
+    from m00nny_utils.simulator.sweep import collect
+    sim = StructureProgram()
+    text = 'size(x=2, y=1)\nd = sweep("gap", [0.5, 1.0], unit="µm")\nregion("a", gold, y=(0, 0.1))\nregion("b", gold, y=(0.1 + d*0.8, 1))\ncontact("a", 0)\ncontact("b", 1)\nside(left="mirror", right="mirror")\nmeasure("half way", lambda s: s.field(1, 0.1 + 0.4*d), unit="V/µm")\nmeasure("q", lambda s: s.charge("b"), unit="C/µm")\n'
+    settings, scene = sim.scene_of(Settings(scene=text.replace("0.1 + d*0.8, 1)", "0.1 + d*0.8, 0.95)")))
+    *_, last = collect(sim, settings, scene)
+    (_, e, name), (_, q, _) = last.curves
+    assert e[0] == 1 and abs(e[1] - 0.5) < 0.02 and "2.5" in name          # V / d, against the largest
+    assert abs(q[1] / q[0] - 0.5) < 0.05                                    # and so the charge of two plates

@@ -73,6 +73,7 @@ side(left="mirror", right="mirror")
 | `contact(이름, 볼트)` | 영역이나 변(`left` `right` `bottom` `top` `front` `back`)에 거는 전압. 접점이 없는 도체는 떠 있다 |
 | `side(left="mirror", ..)` | 접점이 없는 변: `open`(처음), `mirror`, `repeat` |
 | `mesh(칸, cylindrical=False)`, `refine(칸, x, y, z)` | 가장 큰 칸. 모서리는 알아서 촘촘해진다. `cylindrical` 이면 x 가 반지름이다 |
+| `sweep(이름, 어디부터, 어디까지, 몇 개)`, `measure("charge")` | 수를 바꿔 가며 푼 결과를 그래프로. [쓰는 법](https://github.com/moonjunyyy/m00nny_utils#값을-바꿔-가며-그래프로). 재는 것: `"field"` `"charge"` `"levels"` `"light"`, 또는 `lambda s:` 에서 `s.field(x, y)` `s.volts(x, y)` `s.charge("gate")` `s.levels[0]` `s.light.absorbed`. 모서리의 `"field"` 는 둥글기와 칸에 달렸으니 정한 자리의 `s.field` 가 견주기 좋다 |
 | `ambient(재료)` | 아무것도 없는 곳. 처음은 `air` |
 | 재료 | `gold` `metal` 같은 도체, `oxide` `silica` `nitride` `alumina` `hafnia` `silicon` `gaas` `cdse` `cds` `zns` `polymer` `cmc` `pvp` `water`, 또는 `material(유전율)` |
 
