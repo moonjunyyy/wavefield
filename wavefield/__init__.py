@@ -6,7 +6,7 @@ os.environ.setdefault("MKL_NUM_THREADS", "1")
 
 import m00nny_utils  # noqa: E402  after the settings above
 
-__version__ = "0.9.0"
+__version__ = "0.9.1"
 NEEDS = (1, 8)                                  # of m00nny_utils: as pyproject.toml asks for it
 
 _has = getattr(m00nny_utils, "__version__", "1.0.0")
