@@ -6,6 +6,7 @@ import re
 import numpy as np
 from m00nny_utils.simulator import lines, program
 from m00nny_utils.simulator.deck import Deck, DeckError, pair
+from m00nny_utils.simulator.help import Help
 from m00nny_utils.simulator.program import Example, Simulator, Tool, View
 from m00nny_utils.util.params import param
 from m00nny_utils.util.units import prefixed, said
@@ -209,7 +210,33 @@ class Settings:
 class Structure(Deck):
     WORDS = (*Deck.WORDS, "contact", "side", "mesh", "refine", "ambient", "unit", "wave", "light")
     NAMES = {**STUFF, "material": material}
-    LOW, SIDE = 0.0, 1.0
+    LOW, SIDE, SIDES = 0.0, 1.0, SIDES
+    HELP = {
+        "contact": Help('contact("‹name›", ‹0›)', say("Volts on a region or on a side of the box.", "영역이나 상자의 변에 전압을 겁니다."), name=say("a region, or a side: left, right, bottom, top, front, back", "영역, 또는 변: left, right, bottom, top, front, back"), volts="V"),
+        "side": Help('side(left="‹mirror›", right="‹mirror›")', say("What a side without a contact is.", "접점이 없는 변을 어떻게 볼지."), **dict.fromkeys(SIDES, say('"open", "mirror" or "repeat"', '"open"(열림), "mirror"(거울), "repeat"(되풀이)'))),
+        "mesh": Help("mesh(‹0.2›)", say("The largest cell; edges are finer by themselves.", "가장 큰 칸. 모서리는 알아서 촘촘해집니다."), step=say("in the unit of the lengths", "길이의 단위로"), cylindrical=say("True: turned about x = 0", "True 면 x = 0 둘레로 돌린 구조")),
+        "refine": Help("refine(step=‹0.01›, x=(‹1›, ‹2›), y=(‹4›, ‹5›))", say("Finer cells from where to where.", "어디부터 어디까지 칸을 더 잘게."), step=say("the largest cell there", "거기서 가장 큰 칸"), x=say("(from, to)", "(어디부터, 어디까지)"), y=say("(from, to)", "(어디부터, 어디까지)"), z=say("(from, to)", "(어디부터, 어디까지)")),
+        "ambient": Help("ambient(‹water›)", say("What is where nothing stands.", "아무것도 없는 곳의 재료."), material=say("air where nothing is said", "적지 않으면 air")),
+        "unit": Help('unit("‹nm›")', say("What the lengths are in.", "길이의 단위."), length=say('"nm" or "µm"', '"nm" 또는 "µm"')),
+        "wave": Help('wave("‹ring›", about=(‹0›, ‹0›))', say("The waves of an electron in the structure.", "구조 안에 서는 전자의 파동."), inside=say("the regions that hold it, where a wall is given", "wall 을 줄 때, 가두는 영역"), mass=say("against a free electron's; left out: the material's", "자유 전자에 대한 질량. 빼면 재료의 값"),
+                     wall=say('eV, or "ideal"; left out: the affinities of the materials', 'eV 또는 "ideal". 빼면 재료의 전자친화도'), floor=say('{"region": eV more}', '{"영역": 더할 eV}'), states=say("how many, 1 to 24", "몇 개, 1 ~ 24"), about=say("(x, y) that the ring goes round", "고리가 둘러싼 점 (x, y)")),
+        "light": Help('light(‹10›, polarization="‹p›")', say("Light from above, on the materials as they are at that wavelength.", "위에서 오는 빛. 재료의 그 파장에서의 값으로 풉니다."), wavelength=say("in the unit of the lengths", "길이의 단위로"), angle=say("degrees from straight down", "수직에서 기운 도"),
+                      polarization=say('"p": E in the picture, "s": across it', '"p": E 가 그림 안, "s": 그림에 수직'), spectrum=say("(from, to, how many)", "(어디부터, 어디까지, 몇 개)")),
+        "material": Help("material(‹3.4›)", say("A material of your own.", "직접 만드는 재료."), permittivity=say("at rest", "정지 유전율"), name=say("what it is called", "이름"), affinity=say("electron affinity, eV", "전자친화도, eV"), mass=say("of an electron in it, against a free one's", "전자의 유효질량"), work=say("work function, eV: a metal", "일함수, eV. 주면 금속"),
+                         n=say("refractive index", "굴절률"), k=say("extinction", "소멸계수")),
+    }
+
+    @classmethod
+    def tell(cls, name):
+        _s = STUFF.get(name)
+        if _s is None:
+            return say("one of your own", "직접 만드는 재료") if name == "material" else ""
+        _all = [say("a conductor", "도체") if _s.permittivity is None else f"ε {_s.permittivity:.3g}"]
+        if _s.of is not None and _s.permittivity is not None:
+            _all.append(say(f"affinity {abs(_s.of.band):.3g} eV, mass {_s.of.mass:.3g}", f"전자친화도 {abs(_s.of.band):.3g} eV, 질량 {_s.of.mass:.3g}"))
+        if isinstance(_s.optical, str):
+            _all.append(say("light: measured n, k", "빛: 측정값 있음"))
+        return ", ".join(_all)
 
     def __init__(self, *_, **__):
         self.volts, self.sides, self.most, self.cylindrical, self.finer, self.air = {}, {}, None, False, [], STUFF["air"]
