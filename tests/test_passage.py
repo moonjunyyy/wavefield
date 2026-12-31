@@ -108,6 +108,13 @@ def test_materials_and_a_voltage():
     assert falls.passed > p.passed and abs(falls.lost) < 1e-10
 
 
+def test_a_table_says_what_its_numbers_are():
+    p = StructureProgram()
+    settings, deck = p.scene_of(Settings(scene='unit("nm")\nsize(x=2, y=6)\nside(left="repeat", right="repeat")\nelectron(0.3, energies=(0.1, 0.3, 3))\nview("chance", graph="spectrum")'))
+    names, rows = p.table(p.finish(settings, deck), settings, deck)
+    assert "eV" in names[0] and len(rows) == 3 and rows[0][0] == pytest.approx(0.1) and rows[0][1] == pytest.approx(1)
+
+
 def test_through_a_slit():
     slit = Structure('unit("nm")\nsize(x=(-6, 6), y=(-4, 4))\nregion("screen", gold, y=(-0.3, 0.3))\nregion("slit", air, x=(-1, 1), y=(-0.3, 0.3))\nelectron(0.4)')
     p = slit.coming(None).solve(0.4)

@@ -913,6 +913,10 @@ class StructureProgram(WaveTree, Simulator):
         _x, _y = self._axes(settings)
         return (_v.replace("µm", "nm") for _v in (_x, _y)) if re.search(r"(?m)^unit\(.nm", settings.scene or self.EXAMPLES[settings.example].text) else (_x, _y)
 
+    def table(self, state, settings, scene):
+        _names, _rows = super().table(state, settings, scene)
+        return [next(iter(self.axes(settings))), *_names[1:]], _rows
+
     def _axes(self, settings):
         _y = {"strength": say("Field (V/µm)", "전계 (V/µm)"), "potential": say("Potential (V)", "전위 (V)"), "structure": say("Relative permittivity", "비유전율"), "chance": say("Chance", "확률"), "phase": say("Phase (π)", "위상 (π)"), "glow": "|E|²", "beam": say("Field", "장")}[settings.show]
         _comes = bool(re.search(r"(?m)^\s*electron\(", settings.scene or self.EXAMPLES[settings.example].text))
