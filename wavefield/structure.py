@@ -17,6 +17,7 @@ from . import glyphs, materials, model
 from .boxes import SIDES, Box
 from .light import Plane, Space, index
 from .materials import Material
+from .passage import FINE, Passage, step_of
 from .states import ELECTRON, States, going_round, inside_of, winding
 from .tree import WaveTree
 
@@ -127,6 +128,39 @@ circle("hole", air, diameter=8)
 
 wave("ring", about=(0, 0))      """ + say("# mass and wall as the materials have them", "# 질량과 벽은 재료의 값") + """
 """),
+    ("barrier", "tip", say("electron through two barriers", "전자가 장벽 둘을 지난다"), """unit("nm")
+size(x=(0, 8), y=(0, 16))
+ambient(cdse)
+side(left="repeat", right="repeat")      """ + say("# the layers go on without end", "# 층이 옆으로 끝없이 이어진다") + """
+
+region("one", cds, y=(6, 7))
+region("two", cds, y=(10, 11))
+
+""" + say("# from above, with 0.1 eV of motion", "# 위에서, 운동에너지 0.1 eV") + """
+electron(0.1, energies=(0.01, 0.4, 80))
+view("chance", graph="spectrum")
+"""),
+    ("detour", "octagon", say("electron through a ring", "전자가 고리를 지난다"), """unit("nm")
+size(x=(-18, 18), y=(-12.5, 12.5))
+
+region("way", cdse, y=(-1.5, 1.5))
+circle("ring", cdse, diameter=22)
+circle("hole", air, diameter=15)
+
+electron(0.5, side="left", inside=["way", "ring"], wall="ideal", about=(0, 0), energies=(0.38, 0.9, 80))
+view("chance", graph="flux")
+"""),
+    ("posts", "octagon", say("electron on eight posts", "기둥 여덟에 부딪히는 전자"), """unit("nm")
+size(x=(-9, 9), y=(-9, 9))
+
+order = [1, 2, 3, 4, 1, 2, 3, 4]
+for i in range(8):
+    a = 2*pi * i / 8
+    circle(f"p{i}", cdse, at=(5*cos(a), 5*sin(a)), diameter=2.4)
+
+electron(0.5, mass=1, floor={f"p{i}": 3.8 - 0.1*n for i, n in enumerate(order)})      """ + say("# a higher post pulls more", "# 높은 기둥일수록 더 끌어당긴다") + """
+view("beam", graph="angle")
+"""),
     ("eight", "octagon", say("eight posts, 1234 1234", "기둥 여덟, 1234 1234"), """unit("nm")
 size(x=(-8, 8), y=(-8, 8))
 
@@ -167,10 +201,12 @@ VIEWS |= {
     "phase": View(say("phase", "위상"), say("Phase of the wave or of the light", "파동이나 빛의 위상"), "", "", "", False, glyphs.show("wave"), "π")}
 VIEWS |= {
     "glow": View(say("light", "빛"), say("|E|² against the light that comes in", "빛의 세기 |E|² (들어온 빛 = 1)"), "", "", "", True, glyphs.show("energy")),
-    "beam": View(say("its wave", "빛의 파동"), say("The field of the light, as it moves", "빛의 장, 움직이는 그대로"), "", "", "", False, glyphs.show("wave"))}
+    "beam": View(say("moving", "움직임"), say("The field of the light, as it moves", "빛의 장, 움직이는 그대로"), "", "", "", False, glyphs.show("wave"))}
 NO_LIGHT = say("no light is written: light(10, polarization=\"p\")", "빛을 적지 않았습니다: light(10, polarization=\"p\")")
 NOTHING_ON = say("no voltage is put on: contact(\"top\", 10)", "건 전압이 없습니다: contact(\"top\", 10)")
-NO_WAVE = say("no wave is written: wave(\"ring\")", "파동을 적지 않았습니다: wave(\"ring\")")
+NO_WAVE = say("no electron is written: wave() that stays, electron(0.3) that comes in", "전자를 적지 않았습니다: 머무는 wave(), 들어오는 electron(0.3)")
+COMES = {"chance": say("|ψ|² against the wave that comes in", "|ψ|² (들어온 파동 = 1)"), "beam": say("The wave of the electron, as it moves", "전자의 파동, 움직이는 그대로"), "phase": say("Phase of the wave", "파동의 위상")}
+ALL_BACK = say("At this energy no way in is open: all of it is thrown back", "이 에너지로는 들어갈 수 있는 길이 없어 모두 되돌아갑니다")
 TOOLS = {"select": Tool(say("select", "선택"), glyphs.standard("select")), "zoom": Tool(say("zoom in", "확대"), glyphs.tips("tip")), **{_k: Simulator.TOOLS[_k] for _k in ("box", "circle", "line", "erase")}, "circle": Tool(say("circle", "원"), glyphs.standard("circle"))}
 TOOLS["erase"] = TOOLS.pop("erase")             # the last
 GROUPS = {
@@ -188,6 +224,9 @@ GROUPS = {
         'wave("ring", about=(0, 0))\nwave("ring", mass=0.13, wall=3)\nwave(["a", "b"], floor={"a": 0, "b": -0.1})\n' + say(
             "The waves of an electron. Its mass and how high the wall is are those of the materials (mass, affinity), and levels are counted from the vacuum; metals are closed to it. With wall, eV or \"ideal\", it is held in the regions that are named, by such a wall. floor: eV more, of a region; states: how many. The voltages push on it. about: the point that a ring is closed round.",
             "전자의 파동. 질량과 벽의 높이는 재료의 값(유효질량, 전자친화도)이고 준위는 진공에서 잽니다. 금속에는 들어가지 않습니다. wall 에 eV 나 \"ideal\" 을 주면 이름을 댄 영역 안에 그 벽으로 가둡니다. floor 는 영역에 더하는 eV, states 는 몇 개. 건 전압도 작용합니다. about 은 고리가 둘러싼 점."),
+        'electron(0.3, side="top", energies=(0.1, 0.5, 60))\nelectron(0.3, side="left", inside="way", wall="ideal", about=(0, 0))\n' + say(
+            "An electron that comes in from a side with so much energy of motion. Where it cannot be at the sides beside its way, that is a guide, and channel says which wave of the cross-section comes; with side(left=\"repeat\", right=\"repeat\") a lattice; else what stands there scatters it. mass, wall, floor and the voltages are as for wave. energies: from, to, how many. about, flux: through a ring in a guide, in h/e.",
+            "한 변에서 그만한 운동에너지로 들어오는 전자. 길의 옆변에 전자가 있을 수 없으면 통로로 보고, channel 이 단면의 몇 번째 파동인지 고릅니다. side(left=\"repeat\", right=\"repeat\") 면 격자, 그 밖에는 서 있는 것이 전자를 흩뜨립니다. mass, wall, floor 와 건 전압은 wave 와 같습니다. energies 는 어디부터, 어디까지, 몇 개. about 과 flux 는 통로 안 고리를 지나는 자속(h/e)."),
         'light(10, angle=0, polarization="p", spectrum=(8, 14, 25))\n' + say(
             "Light from above: wavelength, degrees, and which way E is: p in the picture, s across it. Permittivity and loss are those of the materials at that wavelength. spectrum: from, to, how many. side(left=\"repeat\", right=\"repeat\") makes a lattice. With z it is solved in three dimensions, straight from above.",
             "위에서 오는 빛: 파장, 각도, E 의 방향(p 는 그림 안, s 는 그림에 수직). 유전율과 손실은 그 파장에서 재료의 값입니다. spectrum 은 어디부터, 어디까지, 몇 개. side(left=\"repeat\", right=\"repeat\") 면 격자. z 가 있으면 3차원으로 풀고, 이때는 바로 위에서만 옵니다."),
@@ -214,7 +253,7 @@ class Settings:
     mesh: bool = param(False, group="result", label=say("Mesh", "메시"))
     levels: bool = param(True, group="result", label=say("Lines of equal potential", "등전위선"))
     names: bool = param(True, group="result", label=say("Names and voltages", "이름과 전압"))
-    graph: str = param("interface", choices=("across", "up", "interface", "flux", "spectrum", "sweep"), names=[say("along x, at a height", "x 를 따라 (가로로 자름)"), say("along y, at an x", "y 를 따라 (세로로 자름)"), say("along an interface", "계면을 따라"), say("levels against a flux through the ring", "고리를 지나는 자속에 준위가 움직인 양"), say("spectrum of the light", "빛의 스펙트럼"), say("against the sweep of the script", "sweep 에 따른 값")], group="result", label=say("Curve", "아래 곡선"))
+    graph: str = param("interface", choices=("across", "up", "interface", "flux", "spectrum", "angle", "sweep"), names=[say("along x, at a height", "x 를 따라 (가로로 자름)"), say("along y, at an x", "y 를 따라 (세로로 자름)"), say("along an interface", "계면을 따라"), say("against a flux through the ring", "고리를 지나는 자속에 따라"), say("spectrum: by wavelength, or by the energy of the electron", "스펙트럼: 빛의 파장, 전자의 에너지"), say("where the electron goes, by angle", "전자가 흩어지는 방향"), say("against the sweep of the script", "sweep 에 따른 값")], group="result", label=say("Curve", "아래 곡선"))
     state: int = param(1, low=1, high=24, group="result", label=say("State", "몇 번째 상태"), help="Of the wave, from the lowest")
     cut: float = param(0.0, group="result", step=0.001, label=say("Cut at", "자르는 자리"), help="Or click the picture")
     surface: str = param("", group="result", label=say("Interface of the region", "계면을 볼 영역"), help="Its name; empty: the last conductor of the script")
@@ -224,16 +263,17 @@ class Settings:
 
 
 class Structure(Deck):
-    WORDS = (*Deck.WORDS, "contact", "side", "mesh", "refine", "ambient", "unit", "wave", "light")
+    WORDS = (*Deck.WORDS, "contact", "side", "mesh", "refine", "ambient", "unit", "wave", "electron", "light")
     NAMES = {**STUFF, "material": material}
     LOW, SIDE, SIDES = 0.0, 1.0, SIDES
     ALSO = {"contact": "voltage electrode potential ground bias 전압 전극 전위 접지 바이어스", "side": "boundary edge open mirror repeat periodic 경계 경계조건 주기 거울 변", "mesh": "grid resolution fine 격자 해상도 메시",
             "refine": "grid finer resolution local 격자 촘촘 세밀", "ambient": "air vacuum water around 주변 공기 진공 매질", "unit": "nm um length 단위 길이 나노", "light": "optics wavelength laser plasmon infrared 빛 광학 파장 레이저 플라즈몬 적외선",
+            "electron": "transmission tunneling scattering reflection barrier beam incident conductance resonance 전자 투과 산란 반사 터널 터널링 장벽 입사 공명 전도 파동함수 슈뢰딩거",
             "wave": "electron schrodinger wavefunction quantum state level tunnel orbital 전자 파동 파동함수 슈뢰딩거 양자 준위 상태 확률"}
     HELP = {
-        "measure": Help('measure("‹charge›")', say("What is drawn against the sweep: \"field\", \"charge\", \"levels\", \"light\", or your own: measure(\"tip\", lambda s: s.field(3, 10), unit=\"V/µm\")",
-                                                   "sweep 에 대해 그릴 값: \"field\"(가장 센 전계), \"charge\"(전하), \"levels\"(준위), \"light\"(빛). 내 것은 measure(\"끝\", lambda s: s.field(3, 10), unit=\"V/µm\")"),
-                        what=say("s has field(x, y), volts(x, y), charge(\"name\"), levels, light", "s 에는 field(x, y), volts(x, y), charge(\"이름\"), levels, light 가 있습니다"), unit=say("of what is measured", "잰 값의 단위")),
+        "measure": Help('measure("‹charge›")', say("What is drawn against the sweep: \"field\", \"charge\", \"levels\", \"light\", \"passage\", or your own: measure(\"tip\", lambda s: s.field(3, 10), unit=\"V/µm\")",
+                                                   "sweep 에 대해 그릴 값: \"field\"(가장 센 전계), \"charge\"(전하), \"levels\"(준위), \"light\"(빛), \"passage\"(전자의 투과). 내 것은 measure(\"끝\", lambda s: s.field(3, 10), unit=\"V/µm\")"),
+                        what=say("s has field(x, y), volts(x, y), charge(\"name\"), levels, light, electron.passed", "s 에는 field(x, y), volts(x, y), charge(\"이름\"), levels, light, electron.passed 가 있습니다"), unit=say("of what is measured", "잰 값의 단위")),
         "contact": Help('contact("‹name›", ‹0›)', say("Volts on a region or on a side of the box.", "영역이나 상자의 변에 전압을 겁니다."), name=say("a region, or a side: left, right, bottom, top, front, back", "영역, 또는 변: left, right, bottom, top, front, back"), volts="V"),
         "side": Help('side(left="‹mirror›", right="‹mirror›")', say("What a side without a contact is.", "접점이 없는 변을 어떻게 볼지."), **dict.fromkeys(SIDES, say('"open", "mirror" or "repeat"', '"open"(열림), "mirror"(거울), "repeat"(되풀이)'))),
         "mesh": Help("mesh(‹0.2›)", say("The largest cell; edges are finer by themselves.", "가장 큰 칸. 모서리는 알아서 촘촘해집니다."), step=say("in the unit of the lengths", "길이의 단위로"), cylindrical=say("True: turned about x = 0", "True 면 x = 0 둘레로 돌린 구조")),
@@ -242,6 +282,10 @@ class Structure(Deck):
         "unit": Help('unit("‹nm›")', say("What the lengths are in.", "길이의 단위."), length=say('"nm" or "µm"', '"nm" 또는 "µm"')),
         "wave": Help('wave("‹ring›", about=(‹0›, ‹0›))', say("The waves of an electron in the structure.", "구조 안에 서는 전자의 파동."), inside=say("the regions that hold it, where a wall is given", "wall 을 줄 때, 가두는 영역"), mass=say("against a free electron's; left out: the material's", "자유 전자에 대한 질량. 빼면 재료의 값"),
                      wall=say('eV, or "ideal"; left out: the affinities of the materials', 'eV 또는 "ideal". 빼면 재료의 전자친화도'), floor=say('{"region": eV more}', '{"영역": 더할 eV}'), states=say("how many, 1 to 24", "몇 개, 1 ~ 24"), about=say("(x, y) that the ring goes round", "고리가 둘러싼 점 (x, y)")),
+        "electron": Help('electron(‹0.3›, side="‹top›")', say("An electron that comes in from a side: what passes, what is thrown back, where it is scattered.", "한 변에서 들어오는 전자. 얼마나 투과하고 되돌아가고 흩어지는지."), energy=say("of its motion where it comes in, eV", "들어오는 곳에서의 운동에너지, eV"),
+                         side=say('"top", "left", "right" or "bottom"', '"top"(위), "left"(왼쪽), "right"(오른쪽), "bottom"(아래)'), angle=say("degrees from straight in; not in a guide with walls", "수직에서 기운 도. 옆이 막힌 길에서는 0"), channel=say("in a guide: which wave of its cross-section, from the lowest", "옆이 막힌 길에서: 단면의 몇 번째 파동으로 들어오는지"),
+                         energies=say("(from, to, how many): the spectrum", "(어디부터, 어디까지, 몇 개): 스펙트럼"), inside=say("the regions that it may be in, where a wall is given", "wall 을 줄 때, 전자가 있을 수 있는 영역"), mass=say("against a free electron's; left out: the material's", "자유 전자에 대한 질량. 빼면 재료의 값"),
+                         wall=say('eV, or "ideal"; left out: the affinities of the materials', 'eV 또는 "ideal". 빼면 재료의 전자친화도'), floor=say('{"region": eV more}', '{"영역": 더할 eV}'), about=say("(x, y) that a ring goes round: a flux is put there", "고리가 둘러싼 점 (x, y). 자속을 넣는 곳"), flux=say("through that point, in quanta h/e", "그 점을 지나는 자속, h/e 단위")),
         "light": Help('light(‹10›, polarization="‹p›")', say("Light from above, on the materials as they are at that wavelength.", "위에서 오는 빛. 재료의 그 파장에서의 값으로 풉니다."), wavelength=say("in the unit of the lengths", "길이의 단위로"), angle=say("degrees from straight down", "수직에서 기운 도"),
                       polarization=say('"p": E in the picture, "s": across it', '"p": E 가 그림 안, "s": 그림에 수직'), spectrum=say("(from, to, how many)", "(어디부터, 어디까지, 몇 개)")),
         "material": Help("material(‹3.4›)", say("A material of your own.", "직접 만드는 재료."), permittivity=say("at rest", "정지 유전율"), name=say("what it is called", "이름"), affinity=say("electron affinity, eV", "전자친화도, eV"), mass=say("of an electron in it, against a free one's", "전자의 유효질량"), work=say("work function, eV: a metal", "일함수, eV. 주면 금속"),
@@ -262,7 +306,7 @@ class Structure(Deck):
 
     def __init__(self, *_, **__):
         self.volts, self.sides, self.most, self.cylindrical, self.finer, self.air = {}, {}, None, False, [], STUFF["air"]
-        self.length, self.waves, self.beam = "µm", None, None
+        self.length, self.waves, self.beam, self.comes = "µm", None, None, None
         super().__init__(*_, **__)
 
     def made_of(self, material):
@@ -324,6 +368,33 @@ class Structure(Deck):
             raise DeckError(say('with a wall, say in which regions: wave("ring", wall=3)', '벽을 줄 때는 어느 영역인지도 적습니다: wave("ring", wall=3)'))
         self.waves = {"inside": set(_names), "mass": mass, "wall": wall, "floor": dict(floor or {}), "states": int(states), "about": about and tuple(map(float, about))}
 
+    def electron(self, energy, side="top", angle=0.0, channel=1, energies=None, inside=(), mass=None, wall=None, floor=None, about=None, flux=0.0):
+        """One that comes in from a side with so much energy of motion, eV: among the materials as they are, or in regions with a wall of one's own."""
+        _names = [inside] if isinstance(inside, str) else list(inside)
+        for _n in (*_names, *(floor or {})):
+            self.named(_n)
+        if not energy > 0 or side not in ("top", "left", "right", "bottom") or not -85 <= angle <= 85 or not channel >= 1:
+            raise DeckError(say('as in: electron(0.3, side="top", angle=0): eV above 0, from top, left, right or bottom', '이렇게 씁니다: electron(0.3, side="top", angle=0). 에너지는 0보다 큰 eV, 변은 top, left, right, bottom'))
+        if (mass is not None and not mass > 0) or not (wall is None or wall == "ideal" or wall > 0):
+            raise DeckError(say('a mass is above 0, a wall is eV above 0 or "ideal"', '질량은 0보다 크고, 벽은 0보다 큰 eV 나 "ideal" 입니다'))
+        if wall is not None and not _names:
+            raise DeckError(say('with a wall, say in which regions: electron(0.3, inside="way", wall="ideal")', '벽을 줄 때는 어느 영역인지도 적습니다: electron(0.3, inside="way", wall="ideal")'))
+        if flux and about is None:
+            raise DeckError(say("a flux goes through a point: about=(0, 0)", "자속은 지나는 점을 함께 적습니다: about=(0, 0)"))
+        _all = None
+        if energies is not None:
+            _a, _b = pair(tuple(energies)[:2], "energies")
+            if not _a > 0:
+                raise DeckError(say("energies are above 0", "에너지는 0보다 커야 합니다"))
+            _all = np.linspace(_a, _b, int(energies[2]) if len(energies) > 2 else 60)
+        self.comes = {"energy": float(energy), "side": side, "angle": float(angle), "channel": int(channel), "energies": _all, "inside": set(_names), "mass": mass, "wall": wall, "floor": dict(floor or {}),
+                      "about": about and tuple(map(float, about)), "flux": float(flux)}
+
+    @property
+    def quantum(self):
+        """What is said of an electron: one that stays or one that comes."""
+        return self.comes or self.waves
+
     def light(self, wavelength, angle=0.0, polarization="p", spectrum=None):
         """From above: a wavelength in the unit of the lengths, degrees, "p" (E in the picture) or "s" (across it)."""
         if not wavelength > 0 or polarization not in ("p", "s") or not -89 <= angle <= 89:
@@ -343,15 +414,19 @@ class Structure(Deck):
             raise DeckError(say("cylindrical: x begins at 0, and there is no z", "cylindrical 이면 x 는 0 에서 시작하고 z 는 없습니다"))
         if "z" not in self.sizes and any(_r.stands or _r.along for _r in self.regions):
             raise DeckError(say("a cylinder, or a region with z, needs z in size(..)", "cylinder 나 z 가 있는 영역에는 size(..) 에도 z 가 있어야 합니다"))
-        if self.waves and ("z" in self.sizes or self.cylindrical):
+        if self.waves and self.comes:
+            raise DeckError(say("an electron that stays (wave) or one that comes (electron): one of the two in a script", "머무는 전자(wave)와 들어오는 전자(electron)는 한 스크립트에 하나만 적습니다"))
+        if self.quantum and ("z" in self.sizes or self.cylindrical):
             raise DeckError(say("a wave is solved in the plane: no z, not cylindrical", "파동은 평면에서만 풉니다: z 와 cylindrical 없이"))
         if self.waves and self.waves["about"] and any(_r.depth(*map(np.asarray, self.waves["about"])) > 0 for _r in self._open()):
             raise DeckError(say("about is a point that the wave cannot be at, such as the middle of a hole", "about 은 구멍 가운데처럼 파동이 있을 수 없는 점이어야 합니다"))
-        if self.waves and self.waves["wall"] is None:
+        if self.comes and any(_v == "mirror" for _v in self.sides.values()):
+            raise DeckError(say("for an electron that comes in, the sides beside its way are open or repeat", "들어오는 전자에는 옆변이 열려 있거나 repeat 이어야 합니다"))
+        if self.quantum and self.quantum["wall"] is None:
             for _s in (self.air, *(_r.material for _r in self.regions if _r.name not in self.volts)):
                 if _s.of is None:
-                    raise DeckError(say(f"{_s.name}: what an electron finds in it is not known here; give material(.., affinity=.., mass=..), or a wall: wave(.., wall=3)",
-                                        f"{_s.name}: 전자에 대한 물성이 없습니다. material(.., affinity=.., mass=..) 로 주거나 벽을 적으십시오: wave(.., wall=3)"))
+                    raise DeckError(say(f"{_s.name}: what an electron finds in it is not known here; give material(.., affinity=.., mass=..), or a wall: wall=3",
+                                        f"{_s.name}: 전자에 대한 물성이 없습니다. material(.., affinity=.., mass=..) 로 주거나 벽을 적으십시오: wall=3"))
         if self.beam:
             if self.cylindrical:
                 raise DeckError(say("light is solved in the plane or with z, not cylindrical", "빛은 평면이나 3차원으로 풉니다. cylindrical 은 안 됩니다"))
@@ -390,9 +465,42 @@ class Structure(Deck):
 
     def standing(self, box):
         """The States of the wave, on the potential that the box has (None: no voltage)."""
-        _w = self.waves
+        _faces, _open, _u, _mass = self._ground(self.waves, box, self.most or max(_b - _a for _a, _b in self.sizes.values()) / 300)
+        return States(_faces, lambda x, y: _open, None if self.waves["wall"] in (None, "ideal") else self.waves["wall"], lambda x, y: _u, self._scale, lambda x, y: _mass)
+
+    def coming(self, box):
+        """The Passage of the electron that comes in, with cells as small as its shortest wave asks for."""
+        _w, _side = self.comes, max(_b - _a for _a, _b in self.sizes.values())
+        _most, _from = max([_w["energy"], *(_w["energies"] if _w["energies"] is not None else ())]), _w["side"]
+        _, _open, _u, _mass = self._ground(_w, box, _side / 80)
+        _edge = {"left": (slice(None), 0), "right": (slice(None), -1), "bottom": (0, slice(None)), "top": (-1, slice(None))}[_from]
+        _can = _open[_edge] > 0
+        _low = _u[_edge][_can].min() if _can.any() else 0.0
+        _short = 2 * np.pi / np.sqrt(max(float((_mass * (_low + _most - _u))[_open > 0].max(initial=0)), 1e-12) / self._scale)
+        _step = self.most or min(_side / 160, _short / FINE)
+        while True:
+            _faces, _open, _u, _mass = self._ground(_w, box, _step)
+            if self.most or _open.size < 260_000:
+                break
+            _step *= 1.2
+        if _step > _short / 4:
+            _n = f"{_short:.2g} {self.length}"
+            raise DeckError(say(f"its shortest wave is {_n}, too short for a box of {_side:g} {self.length}: a smaller box, or finer cells with mesh(..)", f"전자의 가장 짧은 파장이 {_n} 라서 {_side:g} {self.length} 상자로는 풀 수 없습니다. 상자를 줄이거나 mesh(..) 로 칸을 줄이십시오"))
+        if _w["wall"] not in (None, "ideal"):
+            _u, _open = _u + step_of(_faces, _open, _w["wall"]), np.ones(_open.shape)
+        _around = self.sides.get("bottom" if _from in ("left", "right") else "left") == "repeat"
+        _way = Passage(_faces, _open, _u, _mass, self._scale, _from, "repeat" if _around else None, _w["energy"], _w["angle"], _w["flux"], _w["about"])
+        _way.short, _way.step = _short, _step
+        return _way
+
+    @property
+    def _scale(self):
+        return ELECTRON / (1 if self.length == "nm" else 1e6)
+
+    def _ground(self, _w, box, step):
+        """What an electron finds: (faces, how deep in the open part, U in eV, mass), [y][x]."""
         _side = max(_b - _a for _a, _b in self.sizes.values())
-        _mesh = Box(self.sizes, [(_r, _r.material.permittivity, self.volts.get(_r.name)) for _r in self.regions], dict.fromkeys(("left", "right", "bottom", "top"), 0.0), 1.0, self.most or _side / 300, self.finer)
+        _mesh = Box(self.sizes, [(_r, _r.material.permittivity, self.volts.get(_r.name)) for _r in self.regions], dict.fromkeys(("left", "right", "bottom", "top"), 0.0), 1.0, step, self.finer)
         _faces = _mesh.faces["x"], _mesh.faces["y"]
         _wide, _high = np.diff(_faces[0])[None, :], np.diff(_faces[1])[:, None]
         _x, _y = _mesh.middles["x"][None, :], _mesh.middles["y"][:, None]
@@ -424,8 +532,7 @@ class Structure(Deck):
         if _by_hand:
             _parts = [(_r, _r.name in _w["inside"]) for _r in self.regions]
             _open = inside_of(_parts, _x, _y)
-        _scale = ELECTRON / (1 if self.length == "nm" else 1e6)
-        return States(_faces, lambda x, y: _open, None if _w["wall"] in (None, "ideal") else _w["wall"], lambda x, y: _u, _scale, lambda x, y: _mass)
+        return _faces, _open, _u, _mass
 
     def box(self):
         _parts = [(_r, _r.material.permittivity, self.volts.get(_r.name)) for _r in self.regions]
@@ -443,14 +550,17 @@ class Met:
     light: object = None                        # the Lit at the wavelength that is asked
     solved: object = None                       # its Plane or Space
     spectrum: list = None                       # [(wavelength, Lit)]
-    turned: tuple = None                        # (fluxes in quanta, energies [flux][level])
+    turned: tuple = None                        # (fluxes in quanta, energies [flux][level]), or what passes at each
+    way: Passage = None                         # of an electron that comes in
+    gone: object = None                         # its Passed
+    passages: list = None                       # [(eV, Passed)]
 
 
 class Probe:
-    """What a script measures with: s.field(x, y), s.volts(x, y), s.charge("gate"), s.levels[0], s.light.absorbed."""
+    """What a script measures with: s.field(x, y), s.volts(x, y), s.charge("gate"), s.levels[0], s.light.absorbed, s.electron.passed."""
 
     def __init__(self, met):
-        self.met, self.levels, self.light = met, met.energies, met.light
+        self.met, self.levels, self.light, self.electron = met, met.energies, met.light, met.gone
 
     def _box(self):
         if self.met.box is None:
@@ -481,7 +591,7 @@ def charges(met):
 
 
 class StructureProgram(WaveTree, Simulator):
-    MEASURES = {"field": say("the strongest field", "가장 센 전계"), "charge": say("the charge on each conductor", "도체마다의 전하"), "levels": say("the lowest levels of the wave", "파동의 낮은 준위"), "light": say("shares of the light, or widths", "빛의 몫, 또는 폭")}
+    MEASURES = {"field": say("the strongest field", "가장 센 전계"), "charge": say("the charge on each conductor", "도체마다의 전하"), "levels": say("the lowest levels of the wave", "파동의 낮은 준위"), "passage": say("what passes of the electron", "전자가 투과하는 몫"), "light": say("shares of the light, or widths", "빛의 몫, 또는 폭")}
     NAME, TITLE = "wavefield", say("Fields and waves in a structure", "구조 안의 전계와 파동")
     DESCRIPTION = "A structure written as a deck (size, region, contact): its potential and field, the waves of an electron in it, light on it."
     X_LABEL, Y_LABEL = "x (µm)", ""
@@ -496,7 +606,7 @@ class StructureProgram(WaveTree, Simulator):
     def play(self, settings, scene, before):
         if not scene.sizes:
             raise DeckError(say('nothing is written yet: size(x=.., y=..), region(..), contact(..)', '아직 적힌 것이 없습니다: size(x=.., y=..), region(..), contact(..)'))
-        _met = Met(scene, scene.box().solve() if scene.powered or not (scene.waves or scene.beam) else None)
+        _met = Met(scene, scene.box().solve() if scene.powered or not (scene.quantum or scene.beam) else None)
         yield _met, 0.0
         if scene.beam:
             _solved = scene.lit(scene.beam["wavelength"])
@@ -512,6 +622,27 @@ class StructureProgram(WaveTree, Simulator):
                 _of = np.array([_e[:6], *(_s.solve(len(_e[:6]), _f, scene.waves["about"])[0] for _f in _half[1:])])       # one quantum on, all is as it was
                 _met = dataclasses.replace(_met, turned=(np.concatenate([_half, 1 - _half[-2::-1]]), np.concatenate([_of, _of[-2::-1]])))
                 yield _met, 0.0
+        if scene.comes:
+            _c, _way = scene.comes, scene.coming(_met.box)
+            _met = dataclasses.replace(_met, way=_way, gone=_way.solve(_c["energy"], _c["channel"]))
+            yield _met, 0.0
+            if _c["energies"] is not None:
+                _all = []
+                for _e in _c["energies"]:
+                    _all.append((_e, dataclasses.replace(_way.solve(_e, _c["channel"]), wave=None)))
+                    _met = dataclasses.replace(_met, passages=list(_all))
+                    yield _met, 0.0
+            if _c["about"] and _way.beside == "closed":
+                _half = np.linspace(0, 0.5, 21)
+                _of = []
+                for _f in _half:                # at one quantum all is as it was, and at one less it is the mirror of it
+                    _way.flux = _f
+                    _g = _way.solve(_c["energy"], _c["channel"])
+                    _of.append((_g.passed, _g.whole))
+                _way.flux = _c["flux"]
+                _of = np.array(_of)
+                _met = dataclasses.replace(_met, turned=(np.concatenate([_half, 1 - _half[-2::-1]]), np.concatenate([_of, _of[-2::-1]])))
+                yield _met, 0.0
         if scene.beam and scene.beam["spectrum"] is not None:
             _all = []
             for _l in scene.beam["spectrum"]:
@@ -521,11 +652,11 @@ class StructureProgram(WaveTree, Simulator):
     # ── what a sweep draws ──
 
     def usual(self, scene):
-        return ("light",) if scene.beam else ("levels",) if scene.waves else ("field",)
+        return ("light",) if scene.beam else ("levels",) if scene.waves else ("passage",) if scene.comes else ("field",)
 
     def settled(self, settings, scene, cancelled):
         for _met, _ in self.play(settings, scene, None):        # what comes after these, a spectrum or a flux, is not measured
-            if cancelled() or ((_met.light is not None or not scene.beam) and (_met.energies is not None or not scene.waves)):
+            if cancelled() or ((_met.light is not None or not scene.beam) and (_met.energies is not None or not scene.waves) and (_met.gone is not None or not scene.comes)):
                 return _met
 
     def measures(self, state, settings, names):
@@ -539,6 +670,9 @@ class StructureProgram(WaveTree, Simulator):
                 _all["charge"] = Measure(say("Charge", "전하"), _unit, _q, True)
         if state.energies is not None:
             _all["levels"] = Measure(say("Level", "준위"), "eV", {str(_i + 1): _e for _i, _e in enumerate(state.energies[:6])})
+        if state.gone is not None:
+            _g = state.gone
+            _all["passage"] = Measure(say("Share of the electron", "전자의 몫"), "", {say("passed", "투과"): _g.passed, say("reflected", "반사"): _g.reflected}) if _g.width is None else Measure(say("Width", "폭"), _u, {say("scattered", "산란"): _g.width} | ({} if _g.slit is None else {say("passed", "투과"): _g.slit}))
         if state.light is not None:
             _said = {"reflected": say("reflected", "반사"), "passed": say("passed", "투과"), "scattered": say("scattered", "산란"), "absorbed": say("absorbed", "흡수")}
             _all["light"] = Measure(say("Of the light", "빛의 몫") if state.light.reflected is not None else say("Width or area", "폭 또는 넓이"), "" if state.light.reflected is not None else _u if "z" not in state.deck.sizes else f"{_u}²",
@@ -605,13 +739,16 @@ class StructureProgram(WaveTree, Simulator):
             _in = _r.depth(x, y, _zs) > 0
             _e[_in] = np.inf if _r.material.permittivity is None or _r.name in state.deck.volts else _r.material.permittivity
         _metal = np.isinf(_e)
-        if _show in ("glow", "beam") or (_show == "phase" and state.deck.beam and not state.deck.waves):
+        if _show == "glow" or (_show == "beam" and not state.deck.comes) or (_show == "phase" and state.deck.beam and not state.deck.quantum):
             if state.solved is None or state.light is None:
                 return np.zeros(x.shape), _metal
             _metal = _metal if _z is not None else np.zeros(x.shape, bool)          # in the plane the light in a metal is reckoned too
             _v = state.light.at("power" if _show == "glow" else "field", x, y, _zs)
             if _show == "phase":
                 _v = np.angle(_v) / np.pi
+        elif state.deck.comes and _show in ("chance", "phase", "beam"):
+            _v, _shut = self._comes(state, _show, x, y)
+            _metal &= _shut
         elif _show in ("chance", "phase"):
             _v, _metal = self._wave(state, settings, x, y), np.zeros(x.shape, bool)
         elif _show == "structure":
@@ -623,6 +760,22 @@ class StructureProgram(WaveTree, Simulator):
         else:
             _v = _b.at(np.sqrt((_b.strength()[0] ** 2).sum(0)), x, y, _zs, _b._metal)
         return _v, _metal
+
+    @staticmethod
+    def _comes(state, show, x, y):
+        """Of the electron that comes in, against the wave it comes with: (what is asked at places, whether it cannot be there)."""
+        _g, _way = state.gone, state.way
+        if _g is None or _g.wave is None:
+            return np.zeros(np.shape(x)), np.ones(np.shape(x), bool)
+        (_fx, _fy), _v = _way.faces, _g.wave
+        _near = [(np.clip(np.searchsorted((_f[1:] + _f[:-1]) / 2, _p) - 1, 0, len(_f) - 3), (_f[1:] + _f[:-1]) / 2, _p) for _f, _p in ((_fx, x), (_fy, y))]
+        (_i, _mx, _), (_j, _my, _) = _near
+        _tx, _ty = np.clip((x - _mx[_i]) / (_mx[_i + 1] - _mx[_i]), 0, 1), np.clip((y - _my[_j]) / (_my[_j + 1] - _my[_j]), 0, 1)
+        _all = sum(_wx * _wy * _v[_j + _dj, _i + _di] for _dj, _wy in ((0, 1 - _ty), (1, _ty)) for _di, _wx in ((0, 1 - _tx), (1, _tx)))
+        _shut = np.abs(_all) == 0
+        if show == "chance":
+            return np.abs(_all) ** 2, _shut
+        return (np.where(np.abs(_all) > 0.03, np.angle(_all) / np.pi, 0.0) if show == "phase" else _all), _shut
 
     @staticmethod
     def _wave(state, settings, x, y):
@@ -655,9 +808,9 @@ class StructureProgram(WaveTree, Simulator):
         return np.where(_metal, np.nan, _v)
 
     def lacking(self, settings, scene):
-        if settings.show == "chance" and not scene.waves or settings.show == "phase" and not scene.waves and not scene.beam:
+        if settings.show == "chance" and not scene.quantum or settings.show == "phase" and not scene.quantum and not scene.beam:
             return "wave", say("No wave of an electron is asked for", "전자의 파동을 풀라는 말이 없습니다"), "ring"
-        if settings.show in ("glow", "beam") and not scene.beam:
+        if settings.show == "glow" and not scene.beam or settings.show == "beam" and not scene.beam and not scene.comes:
             return "light", say("No light is put on", "비춘 빛이 없습니다"), "light"
         if settings.show in ("strength", "potential") and not scene.powered:
             return "contact", say("No voltage is put on", "건 전압이 없습니다"), "post"
@@ -666,12 +819,14 @@ class StructureProgram(WaveTree, Simulator):
     def view(self, state, settings):
         _show = self._shown(state, settings)
         _v = self.VIEWS[_show]
-        if _show in ("glow", "beam") or (_show == "phase" and state.deck.beam and not state.deck.waves):
+        if _show == "glow" or (_show == "beam" and not state.deck.comes) or (_show == "phase" and state.deck.beam and not state.deck.quantum):
             return (_v if state.light is not None else _v._replace(title=NO_LIGHT if not state.deck.beam else say("being solved ..", "푸는 중 .."))), 1.0 if _show == "phase" else None
         if _show in ("strength", "potential") and state.box is None:
             return _v._replace(title=NOTHING_ON), 1.0
         if _show == "potential" and (state.box.volts.min() >= -1e-9 * np.ptp(state.box.volts)):
             _v = _v._replace(size=True)
+        if state.deck.comes and _show in COMES:
+            return _v._replace(title=ALL_BACK if state.gone is not None and state.gone.wave is None else COMES[_show], low="", high="" if _show == "chance" else _v.high), 1.0 if _show == "phase" else None
         if _show in ("chance", "phase"):
             return (_v if state.waves is not None else _v._replace(title=NO_WAVE)), 1.0
         _v = _v._replace(unit=_v.unit.replace("µm", state.deck.length))
@@ -681,7 +836,7 @@ class StructureProgram(WaveTree, Simulator):
         _span, _all = self.span(state, settings), []
         _z = self._z(state.deck, settings)
         _show, _above = self._shown(state, settings), self._above(state.deck, settings)
-        if settings.mesh and (state.box is not None or state.solved is not None or state.states is not None):
+        if settings.mesh and (state.box or state.solved or state.states or state.way):
             _x0, _x1, _y0, _y1 = _span
             for _f, _way in zip(self._faces(state, _above), (0, 1)):
                 _in = _f[(_f >= _span[2 * _way]) & (_f <= _span[2 * _way + 1])]
@@ -725,7 +880,7 @@ class StructureProgram(WaveTree, Simulator):
             _s = state.solved
             _of = {_a: _s.begin[_i] + np.arange(_s.shape[_i] + 1) * _s.h for _i, _a in enumerate(_s.names)}
             return _of["x"], _of["z" if above else "y"]
-        return (state.solved or state.states).faces
+        return (state.solved or state.states or state.way).faces
 
     def labels(self, state, settings):
         if state is None or not settings.names:
@@ -760,6 +915,13 @@ class StructureProgram(WaveTree, Simulator):
 
     def _axes(self, settings):
         _y = {"strength": say("Field (V/µm)", "전계 (V/µm)"), "potential": say("Potential (V)", "전위 (V)"), "structure": say("Relative permittivity", "비유전율"), "chance": say("Chance", "확률"), "phase": say("Phase (π)", "위상 (π)"), "glow": "|E|²", "beam": say("Field", "장")}[settings.show]
+        _comes = bool(re.search(r"(?m)^\s*electron\(", settings.scene or self.EXAMPLES[settings.example].text))
+        if settings.graph == "angle":
+            return say("Turned from its way (degrees)", "가던 길에서 꺾인 각도 (도)"), say("Scattered (µm for a radian)", "산란 (라디안마다 µm)")
+        if settings.graph == "flux" and _comes:
+            return say("Flux through the ring (h/e)", "고리를 지나는 자속 (h/e)"), say("Passed", "투과")
+        if settings.graph == "spectrum" and _comes:
+            return say("Energy (eV)", "에너지 (eV)"), say("Share, or width (µm)", "몫, 또는 폭 (µm)")
         if settings.graph == "flux":
             return say("Flux through the ring (h/e)", "고리를 지나는 자속 (h/e)"), say("How far a level moves (meV)", "준위가 움직인 양 (meV)")
         if settings.graph == "spectrum":
@@ -776,6 +938,19 @@ class StructureProgram(WaveTree, Simulator):
         _x0, _x1, _y0, _y1 = self.span(state, settings)
         if settings.graph == "interface":
             return self._beside(state, settings)
+        if settings.graph == "angle":
+            if state.gone is None or state.gone.angles is None:
+                return [(np.linspace(-180, 180, 2), np.zeros(2), say("only of an electron on something that stands alone, with no layer from side to side", "홀로 선 것에 부딪힌 전자에만 있습니다. 끝에서 끝까지 가는 층이 있으면 없습니다"))]
+            return [(*state.gone.angles, say("scattered", "산란"))]
+        if settings.graph == "spectrum" and state.deck.comes:
+            _s = state.passages or ([] if state.gone is None else [(state.gone.energy, state.gone)] * 2)
+            _e = np.array([_a for _a, _ in _s])
+            return [(_e, np.array([getattr(_b, _k) for _, _b in _s]), _n) for _k, _n in (("passed", say("passed", "투과")), ("reflected", say("reflected", "반사")), ("whole", say("passed, all channels", "투과, 모든 통로")), ("width", say("scattered", "산란")), ("slit", say("passed", "투과")))
+                    if _s and getattr(_s[0][1], _k) is not None and not (_s[0][1].width is not None and _k in ("passed", "reflected")) and not (_k == "whole" and max(_b.channels for _, _b in _s) < 2)] or [(np.linspace(0, 1, 2), np.zeros(2), say("being solved ..", "푸는 중 .."))]
+        if settings.graph == "flux" and state.deck.comes:
+            if state.turned is None:
+                return [(np.linspace(0, 1, 2), np.zeros(2), say("electron(.., about=(x, y)) in a way with walls is needed", "옆이 막힌 길과 electron(.., about=(x, y)) 가 있어야 합니다"))]
+            return [(state.turned[0], state.turned[1][:, 0], say("passed", "투과"))]
         if settings.graph == "spectrum":
             _s = state.spectrum or ([(state.deck.beam["wavelength"], state.light)] * 2 if state.light is not None else [])
             if not _s:
@@ -812,7 +987,7 @@ class StructureProgram(WaveTree, Simulator):
                 _k = np.clip(np.searchsorted(_s, _t) - 1, 0, len(_p) - 2)
                 _way = (_p[_k + 1] - _p[_k]) / (_s[_k + 1] - _s[_k])[:, None]
                 _x, _y = (np.interp(_t, _s, _p[:, _i]) for _i in (0, 1))
-                _out = min(np.diff(_f).min() for _f in self._faces(state, False)) if state.box or state.solved or state.states else 1e-3 * _s[-1]
+                _out = min(np.diff(_f).min() for _f in self._faces(state, False)) if state.box or state.solved or state.states or state.way else 1e-3 * _s[-1]
                 _v, _metal = self._over(state, dataclasses.replace(settings, show=settings.show if settings.show in ("chance", "phase") else "strength", above=False), _x + _out * _way[:, 1], _y - _out * _way[:, 0])
                 _in = (_x > _d.sizes["x"][0] + _out) & (_y > _d.sizes["y"][0] + _out) & ~_metal
                 _drawn.append((_t[_in], np.nan_to_num(_v[_in]), _r.name))
@@ -820,7 +995,9 @@ class StructureProgram(WaveTree, Simulator):
 
     def report(self, state, settings):
         _show = self._shown(state, settings)
-        if _show in ("glow", "beam") or settings.graph == "spectrum" or (_show == "phase" and state.deck.beam and not state.deck.waves):
+        if state.deck.comes and _show in ("chance", "phase", "beam", "structure") or state.deck.comes and settings.graph in ("spectrum", "flux", "angle"):
+            return self._went(state) if _show != "structure" else self._stands(state.deck)
+        if _show in ("glow", "beam") or settings.graph == "spectrum" or (_show == "phase" and state.deck.beam and not state.deck.quantum):
             return self._lit(state)
         if _show in ("chance", "phase") or settings.graph == "flux":
             return self._told(state, settings)
@@ -848,7 +1025,7 @@ class StructureProgram(WaveTree, Simulator):
             if deck.beam:
                 _e = np.sqrt(complex(_m.light(deck.beam["wavelength"] * (1e-3 if deck.length == "nm" else 1.0))))
                 _of.append(say(f"for the light n {_e.real:.3g}, k {_e.imag:.3g}", f"빛에는 n {_e.real:.3g}, k {_e.imag:.3g}"))
-            if deck.waves and _m.of is not None and _m.permittivity is not None and deck.waves["wall"] is None:
+            if deck.quantum and _m.of is not None and _m.permittivity is not None and deck.quantum["wall"] is None:
                 _of.append(say(f"for the electron {_m.of.band:.3g} eV, mass {_m.of.mass:.3g}", f"전자에는 {_m.of.band:.3g} eV, 질량 {_m.of.mass:.3g}"))
             _said.setdefault(_m.name, ", ".join(_of))
         return ". ".join(f"{_n}: {_v}" for _n, _v in _said.items()) + "." if _said else say("Nothing stands here yet.", "아직 놓인 것이 없습니다.")
@@ -872,6 +1049,29 @@ class StructureProgram(WaveTree, Simulator):
         if _l.left > 0.02:
             _line += say(f". {100 * _l.left:.2g} % of the light still rings: the numbers are that rough", f". 빛이 {100 * _l.left:.2g} % 남아 울리는 중이라 그만큼 거칩니다")
         return _line
+
+    @staticmethod
+    def _went(state):
+        """What came of an electron that came in."""
+        _g, _way, _u = state.gone, state.way, state.deck.length
+        if _g is None:
+            return say("being solved ..", "푸는 중 ..")
+        _line = say(f"Electron of {_g.energy:g} eV. ", f"{_g.energy:g} eV 전자. ")
+        if _g.wave is None:
+            return _line + ALL_BACK + say(f": the first opens at {_g.first:.4g} eV.", f": 첫 길은 {_g.first:.4g} eV 에서 열립니다.")
+        if _g.width is not None:
+            _line += say(f"Scatters as much as comes through {_g.width:.4g} {_u}.", f"{_g.width:.4g} {_u} 폭으로 들어온 만큼 흩어집니다.")
+            if _g.passed is not None:
+                _line += say(f" Through the layers by themselves {_g.passed:.3g} passes.", f" 층만 있으면 {_g.passed:.3g} 이(가) 투과합니다.")
+            if _g.slit is not None:
+                _line += say(f" What comes through is that of {_g.slit:.4g} {_u}.", f" 빠져나온 것은 {_g.slit:.4g} {_u} 폭의 몫입니다.")
+        else:
+            _line += say(f"Passed {_g.passed:.4g}, reflected {_g.reflected:.4g}.", f"투과 {_g.passed:.4g}, 반사 {_g.reflected:.4g}.")
+            if _way.beside == "closed":
+                _line += say(f" {_g.channels} channel(s) open, the first from {_g.first:.3g} eV; all together pass {_g.whole:.4g}.", f" 열린 통로 {_g.channels}개, 첫 통로는 {_g.first:.3g} eV 부터. 모두 합친 투과 {_g.whole:.4g}.")
+        if _way.step > _way.short / 12:
+            _line += say(" The cells are coarse for its shortest wave.", " 가장 짧은 파장에 견주어 칸이 성깁니다.")
+        return _line + (" " + _g.note if _g.note else "")
 
     @staticmethod
     def _told(state, settings):
@@ -903,7 +1103,7 @@ class StructureProgram(WaveTree, Simulator):
             _hidden |= {"depth", "above", "height"}
         elif not settings.above:
             _hidden.add("height")
-        if "wave(" not in settings.scene:
+        if not re.search(r"(?m)^\s*wave\(", settings.scene or self.EXAMPLES[settings.example].text):
             _hidden.add("state")
         return [_n for _n in Settings.__dataclass_fields__ if _n not in _hidden]
 
