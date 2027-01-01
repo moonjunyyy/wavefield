@@ -13,6 +13,7 @@ import os
 from dataclasses import dataclass
 
 import numpy as np
+from m00nny_utils.util import devices
 from m00nny_utils.util.words import say
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import splu
@@ -463,8 +464,10 @@ class Space:
         _t = np.arange(0, _steps, _each)
         _turn = np.stack([np.cos(_w * (_t + 1) * _dt), np.sin(_w * (_t + 1) * _dt), np.cos(_w * (_t + 0.5) * _dt), np.sin(_w * (_t + 0.5) * _dt)], -1)
         _out = np.zeros(12 * _nx * _ny * _nz, np.float32)
-        _left = native.light(self.shape, _c, tuple(_keep), tuple(_give), tuple(_lose) or None, tuple(_drive) or None, self.repeats, tuple(_from), tuple(_to), _decay.astype(np.float32),
-                             _push.astype(np.float32), _we, _wh, _each, np.ascontiguousarray(_turn), _out, self.threads)
+        _work = lambda _on: native.light(self.shape, _c, tuple(_keep), tuple(_give), tuple(_lose) or None, tuple(_drive) or None, self.repeats, tuple(_from), tuple(_to), _decay.astype(np.float32),
+                             _push.astype(np.float32), _we, _wh, _each, np.ascontiguousarray(_turn), _out, self.threads, _on.device)        # noqa: E731
+        _solver = say("light in space", "3차원 빛")
+        _left = devices.run(_solver, devices.choose(_solver, _nx * _ny * _nz * _steps, 50_000_000, ("single",), "single", cpu=("single",)), _work)
         _one = (_pulse(_t * _dt) * np.exp(1j * _w * _t * _dt)).sum()        # the same sum of the wave that comes, where it is let in
         _f = _out.view(np.complex64).reshape(6, _nz, _ny, _nx) / np.complex64(_one)
         self.fields, self.hard = _f, _hard

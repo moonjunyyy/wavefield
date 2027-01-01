@@ -3,4 +3,4 @@
 cmake_minimum_required(VERSION 3.18)
 project(Wavefield LANGUAGES CXX)
 include("$ENV{M00NNY_UTILS}/device/extension.cmake")
-m00nny_extension(_electrons PLAIN)
+m00nny_extension(_electrons)

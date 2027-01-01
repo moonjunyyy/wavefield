@@ -3,6 +3,8 @@
 
 #include "device/crew.h"
 
+#include <string>
+
 namespace wavefield {
 
 /* Light on a box of equal cells, step by step in time (Yee 1966). E and H stand between each other: Ex is half a cell on along x, Hx half a
@@ -28,6 +30,9 @@ struct Light
 
 /* sums [6][nz][ny][nx][2] over time of Ex .. Hz, turned back at one frequency; left: the size of the last E against the largest there was */
 double run(const Light& light, float* sums, int threads, bool (*stop)());
+extern const char* const LIGHT_KERNELS;
+/* the same on a card: "opencl", "cuda" */
+double run_on_card(const Light& light, float* sums, const std::string& name, bool (*stop)());
 
 } // namespace wavefield
 #endif // WAVEFIELD_LIGHT_H

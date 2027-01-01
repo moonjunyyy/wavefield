@@ -17,7 +17,7 @@
 - C++20 컴파일러와 CMake 3.18 이상. 기둥의 연립방정식, 그림의 파동 합, 창은 C++ 이고 처음 import 할 때 한 번 빌드된다.
 - 창을 띄우려면 시스템의 GTK 4 개발 패키지(4.10 이상): `libgtk-4-dev`(Debian · Ubuntu), `gtk4-devel`(Fedora), `brew install gtk4`(macOS). 없으면 `--picture` 와 `--sweep` 만 된다.
 - 그림(`--picture`)은 창이 없어도 OpenGL 로 그린다. Linux 에서는 EGL 이나 GL 라이브러리가 있어야 한다: `libegl1`(Debian · Ubuntu), `mesa-libEGL`(Fedora). macOS 는 시스템의 것을 쓴다. 없으면 `--sweep` 만 된다.
-- 카드에서 계산하려면(골라서) OpenCL 이나 CUDA.
+- 카드에서 계산하려면 OpenCL 이나 CUDA 드라이버. 있으면 일이 클 때 알아서 쓴다.
 - [m00nny_utils](https://github.com/moonjunyyy/m00nny_utils) 가 연립방정식(`m00nny_utils.blocks`), 파동 합(`m00nny_utils.waves`), 시뮬레이터의 틀(`m00nny_utils.simulator`)을 맡는다. numpy, scipy 와 함께 의존성으로 적혀 있어 GitHub 에서 함께 받아진다.
 
 ## 설치
@@ -254,7 +254,8 @@ frequency 0.5
 
 ### 계산 자원
 
-- 기본은 프로세서의 벡터 명령어(AVX-512 · AVX2, 없으면 기본형)다. `M00NNY_DEVICE=opencl` 또는 `cuda` 면 기둥의 연립방정식과 그림의 파동 합을 카드에서 한다.
+- 프로세서의 벡터 명령어(AVX-512 · AVX2, 없으면 기본형)로 풀고, 그래픽카드가 있고 일이 크면 카드에서 푼다: 기둥의 연립방정식, 그림의 파동 합, 3차원의 빛, 소자의 전자 준위와 전위. 정하려면 창의 실행 → 계산하는 곳, `--device cuda`, `M00NNY_DEVICE`.
+- 3차원의 빛은 CPU 에서도 카드에서도 단정밀도로 푼다. 전위는 배정밀도라야 해서, 배정밀도가 없는 카드면 CPU 에서 푼다.
 - 여러 주파수는 GIL 이 꺼져 있으면 스레드로, 켜져 있으면 프로세스로 나눠 푼다.
 - 계산은 프로세서의 1/4 만 쓴다. 바꾸려면 `WAVEFIELD_WORKERS=8` 처럼 준다.
 

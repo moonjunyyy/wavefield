@@ -68,13 +68,18 @@ PyObject* filter(PyObject*, PyObject* args)
     {
         PyObject *matrix, *block;
         int degree, single, threads;
+        const char* device = "cpu";
         double bottom, cut, top;
-        if (!PyArg_ParseTuple(args, "OOidddpi", &matrix, &block, &degree, &bottom, &cut, &top, &single, &threads)) throw PythonError();
+        if (!PyArg_ParseTuple(args, "OOidddpi|s", &matrix, &block, &degree, &bottom, &cut, &top, &single, &threads, &device)) throw PythonError();
         const Matrix m(matrix);
         const Array u(block, "d", 2);
         double* const to = written(u, m.grid.cells());
         if (!(bottom < cut && cut < top) || degree < 1) throw std::invalid_argument("bottom < cut < top, and a degree of 1 or more");
-        { const LibM00nnyNoGILScope without; wavefield::filter(m.grid, to, static_cast<int>(u.view.shape[0]), degree, bottom, cut, top, single, threads); }
+        {
+            const LibM00nnyNoGILScope without;
+            if (std::string(device) == "cpu") wavefield::filter(m.grid, to, static_cast<int>(u.view.shape[0]), degree, bottom, cut, top, single, threads);
+            else wavefield::filter_on_card(m.grid, to, static_cast<int>(u.view.shape[0]), degree, bottom, cut, top, single, device);
+        }
         Py_RETURN_NONE;
     });
 }
@@ -102,13 +107,15 @@ PyObject* solve(PyObject*, PyObject* args)
         PyObject *matrix, *right, *x;
         double tolerance;
         int most, floating, threads;
-        if (!PyArg_ParseTuple(args, "OOOdipi", &matrix, &right, &x, &tolerance, &most, &floating, &threads)) throw PythonError();
+        const char* device = "cpu";
+        if (!PyArg_ParseTuple(args, "OOOdipi|s", &matrix, &right, &x, &tolerance, &most, &floating, &threads, &device)) throw PythonError();
         const Matrix m(matrix);
         const Array b(right, "d", 1), to(x, "d", 1);
         double* const place = written(to, m.grid.cells());
         if (b.view.shape[0] != m.grid.cells()) throw std::invalid_argument("a vector has a number for each cell");
         wavefield::Solved s;
-        { const LibM00nnyNoGILScope without; s = wavefield::solve(m.grid, static_cast<const double*>(b.view.buf), place, tolerance, most, floating, threads); }
+        { const LibM00nnyNoGILScope without; s = std::string(device) == "cpu" ? wavefield::solve(m.grid, static_cast<const double*>(b.view.buf), place, tolerance, most, floating, threads)
+                                                              : wavefield::solve_on_card(m.grid, static_cast<const double*>(b.view.buf), place, tolerance, most, floating, device); }
         return Py_BuildValue("id", s.turns, s.left);
     });
 }
@@ -240,8 +247,9 @@ PyObject* light(PyObject*, PyObject* args)
         PyObject *keep, *give, *lose, *drive, *decay, *push, *wave_e, *wave_h, *turn, *out;
         wavefield::Light l;
         int threads, around_x, around_z;
-        if (!PyArg_ParseTuple(args, "(iii)fOOOO(pp)(iii)(iii)OOOOiOOi", &l.nx, &l.ny, &l.nz, &l.courant, &keep, &give, &lose, &drive, &around_x, &around_z, &l.from[0], &l.from[1], &l.from[2],
-                              &l.to[0], &l.to[1], &l.to[2], &decay, &push, &wave_e, &wave_h, &l.each, &turn, &out, &threads)) throw PythonError();
+        const char* device = "cpu";
+        if (!PyArg_ParseTuple(args, "(iii)fOOOO(pp)(iii)(iii)OOOOiOOi|s", &l.nx, &l.ny, &l.nz, &l.courant, &keep, &give, &lose, &drive, &around_x, &around_z, &l.from[0], &l.from[1], &l.from[2],
+                              &l.to[0], &l.to[1], &l.to[2], &decay, &push, &wave_e, &wave_h, &l.each, &turn, &out, &threads, &device)) throw PythonError();
         if (l.nx < 4 || l.ny < 4 || l.nz < 4 || l.each < 1) throw std::invalid_argument("a box of 4 cells or more each way");
         const Py_ssize_t cells = static_cast<Py_ssize_t>(l.nx) * l.ny * l.nz;
         const Fields k(keep, 3, cells), g(give, 3, cells), lo(lose, 3, cells), d(drive, 3, cells);
@@ -258,7 +266,7 @@ PyObject* light(PyObject*, PyObject* args)
         l.decay = static_cast<const float*>(de.view.buf), l.push = static_cast<const float*>(pu.view.buf);
         l.wave_e = static_cast<const float*>(we.view.buf), l.wave_h = static_cast<const float*>(wh.view.buf), l.turn = static_cast<const double*>(t.view.buf);
         double left;
-        { const LibM00nnyNoGILScope without; left = wavefield::run(l, static_cast<float*>(o.view.buf), threads, nullptr); }
+        { const LibM00nnyNoGILScope without; left = std::string(device) == "cpu" ? wavefield::run(l, static_cast<float*>(o.view.buf), threads, nullptr) : wavefield::run_on_card(l, static_cast<float*>(o.view.buf), device, nullptr); }
         return PyFloat_FromDouble(left);
     });
 }
@@ -268,10 +276,11 @@ PyMethodDef methods[] =
     {"normal_field", normal_field, METH_VARARGS, "(surface, turns, targets [4][n], out [turns + 1][n][nodes], threads): the field along the normal of a density 1 at each node; surface: (order, r, z, weight)."},
     {"normal_far",   normal_far,   METH_VARARGS, "(surface, turns, places [n][3], normals [n][3], out [n][nodes][2 turns + 1], threads): the same at places far from it."},
     {"field",        field,        METH_VARARGS, "(surface, turns, density [nodes][2 turns + 1], places [n][3], out [n][4], threads): adds the potential and the field."},
-    {"filter", filter, METH_VARARGS, "(matrix, block, degree, bottom, cut, top, single, threads): leaves of each row what lies below cut."},
+    {"filter", filter, METH_VARARGS, "(matrix, block, degree, bottom, cut, top, single, threads, device): leaves of each row what lies below cut."},
     {"apply",  apply,  METH_VARARGS, "(matrix, block, out, threads): the matrix times each row."},
-    {"solve",  solve,  METH_VARARGS, "(matrix, right, x, tolerance, most, floating, threads) -> (turns, what is left)"},
-    {"light",  light,  METH_VARARGS, "(size, courant, keep, give, lose, drive, around, from, to, decay, push, wave_e, wave_h, each, turn, sums, threads) -> what is left: light.h."},
+    {"solve",  solve,  METH_VARARGS, "(matrix, right, x, tolerance, most, floating, threads, device) -> (turns, what is left)"},
+    {"light",  light,  METH_VARARGS, "(size, courant, keep, give, lose, drive, around, from, to, decay, push, wave_e, wave_h, each, turn, sums, threads, device) -> what is left: light.h."},
+    {"cuda_ptx", (PyCFunction)m00nny::device::Device_cuda_ptx, METH_O, "The kernels, by CUDA's compiler alone; whether in 32 bits."},
     {"depth",  depth,  METH_VARARGS, "(x, y, points, starts, even, out, threads): how deep in the outlines each place is, below 0 outside."},
     {NULL, NULL, 0, NULL} /* sentinel */
 };

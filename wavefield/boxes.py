@@ -14,7 +14,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import splu
 from m00nny_utils.util.words import say
 
-from .native import native
+from . import cells
 
 VACUUM = 8.8541878e-18                          # F/µm
 SIDES = {"left": (0, 0), "right": (0, 1), "bottom": (1, 0), "top": (1, 1), "front": (2, 0), "back": (2, 1)}
@@ -268,7 +268,7 @@ class Box:
         _root = np.sqrt(_own)                   # cells are of very different sizes: each row is divided so that what is left of it counts alike
         _faces = [np.ascontiguousarray(_f / (_root * np.roll(_root, 1, _axis))) for _f, _axis in zip(_faces, (2, 1, 0))]
         _x, _b = np.ascontiguousarray(_x * _root).ravel(), np.ascontiguousarray(_b / _root).ravel()
-        self.turns, self.left = native.solve((*_faces, np.ones(own.shape)), _b, _x, 1e-9, 20000, False, self.threads)
+        self.turns, self.left = cells.solve((*_faces, np.ones(own.shape)), _b, _x, 1e-9, 20000, False, self.threads)
         _x = _x / _root.ravel()
         if self.left > 1e-5:
             raise RuntimeError(say(f"the potential did not settle ({self.left:.0e} is left)", f"전위가 수렴하지 않았습니다 (남은 것 {self.left:.0e})"))

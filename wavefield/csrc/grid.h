@@ -3,6 +3,8 @@
 
 #include "device/crew.h"
 
+#include <string>
+
 namespace wavefield {
 
 /* A = - div (c grad) + v on the cells of a box, as a symmetric matrix: `own` is its diagonal, x, y, z the couplings through the
@@ -27,10 +29,15 @@ void apply(const Grid& grid, const double* u, double a, double shift, double b, 
    single: reckoned in numbers of 32 bits, which go through memory twice as fast; what comes out is as good as it is measured to be. */
 void filter(const Grid& grid, double* block, int count, int degree, double bottom, double cut, double top, bool single, int threads);
 
+extern const char* const GRID_KERNELS;
+/* filter and solve on a card, "opencl" or "cuda" (grid_card.cpp); solve in 64 bits */
+void filter_on_card(const Grid& grid, double* block, int count, int degree, double bottom, double cut, double top, bool single, const std::string& device);
+struct Solved { int turns; double left; };
+Solved solve_on_card(const Grid& grid, const double* right, double* x, double tolerance, int most, bool floating, const std::string& device);
+
 /* A block -> out */
 void apply(const Grid& grid, const double* block, int count, double* out, int threads);
 
-struct Solved { int turns; double left; };
 /* A x = right by conjugate gradients from the x given, until what is left is `tolerance` of right. floating: A lets a constant through. */
 Solved solve(const Grid& grid, const double* right, double* x, double tolerance, int most, bool floating, int threads);
 

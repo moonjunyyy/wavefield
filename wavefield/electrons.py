@@ -17,6 +17,7 @@ from scipy.linalg import eigh
 from scipy.ndimage import zoom
 from scipy.sparse import csr_array
 
+from . import cells
 from .native import native
 
 C = 0.0380998212                                # hbar^2 / 2 m_e, eV nm^2
@@ -197,7 +198,7 @@ class Field:
         _m = self.matrix if more is None else (*self.matrix[:3], self.matrix[3] + more)
         _x = np.array(begin, float).ravel()
         threads = min(threads, 4) if _x.size > 400000 else 1        # waiting for each other takes longer than the work of a smaller one
-        native.solve(_m, np.ascontiguousarray(right, float).ravel(), _x, tolerance, 20000, self.floating and more is None, threads)
+        cells.solve(_m, np.ascontiguousarray(right, float).ravel(), _x, tolerance, 20000, self.floating and more is None, threads)
         return _x.reshape(self.solid.shape)
 
 
@@ -290,7 +291,7 @@ class Lowest:
         for _ in range(most):
             _cut = min(max(_cut, _first + 1e-6 * (_top - _first)), _first + 0.5 * (_top - _first))
             _degree = int(np.clip(3 * math.sqrt((_top - _cut) / (_cut - _first)), 10, 120))
-            native.filter(matrix, _block, _degree, _first - 1e-9, _cut, _top, self.single, self.threads)
+            cells.filter(matrix, _block, _degree, _first - 1e-9, _cut, _top, self.single, self.threads)
             _levels, _block, _left = self._ritz(matrix, _block)
             _first, _cut = _levels[0], _levels[-1]
             if _left[:wanted].max() < tolerance or cancelled():
@@ -446,7 +447,7 @@ def effective(along, step, tolerance=1e-8):
     for _axis in (2, 1):
         _f = _faces_[2 - _axis] * step**2       # through each face for a slope of 1
         _right, _u = (np.roll(_f, -1, _axis) - _f) / step, np.zeros(along.size)
-        native.solve(_m, np.ascontiguousarray(_right).ravel(), _u, tolerance, 20000, True, 1)
+        cells.solve(_m, np.ascontiguousarray(_right).ravel(), _u, tolerance, 20000, True, 1)
         _u = _u.reshape(along.shape)
         _all.append(float((_f * (1 + (_u - np.roll(_u, 1, _axis)) / step)).mean()))
     return tuple(_all)
