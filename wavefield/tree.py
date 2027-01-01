@@ -2,7 +2,7 @@
 import math
 import re
 
-from m00nny_utils.simulator.model import FROM_TO, XY, Branch, Field
+from m00nny_utils.simulator.model import COMPUTE, FROM_TO, XY, Branch, Field, compute
 from m00nny_utils.util.words import say
 
 NAME = Field("name", say("Name", "이름"), "text", quoted=True)
@@ -14,11 +14,11 @@ HBAR2_2M = 0.0380998                            # eV nm^2, of a free electron
 
 class WaveTree:
     TREE = True
-    WORD_NAMES = {"unit": say("Unit of length", "길이 단위"), "size": say("Box", "상자"), "ambient": say("Surroundings", "주변 재료"), "region": say("Box", "사각형"), "circle": say("Circle", "원"), "polygon": say("Polygon", "다각형"),
+    WORD_NAMES = {"compute": say("Computing", "계산"), "unit": say("Unit of length", "길이 단위"), "size": say("Box", "상자"), "ambient": say("Surroundings", "주변 재료"), "region": say("Box", "사각형"), "circle": say("Circle", "원"), "polygon": say("Polygon", "다각형"),
                   "cylinder": say("Post", "기둥"), "drawing": say("From a file", "그림 파일에서"), "tilt": say("Tilt", "기울임"), "place": say("Another script", "다른 스크립트"), "contact": say("Voltage", "전압"), "side": say("Sides of the box", "경계"),
                   "wave": say("Wave of an electron", "전자의 파동"), "electron": say("Electron that comes in", "들어오는 전자"), "light": say("Light", "빛"), "mesh": say("Mesh", "메시"), "refine": say("Finer cells", "더 촘촘한 곳"), "measure": say("Measured", "잴 값")}
     NAMED = frozenset({"region", "circle", "polygon", "cylinder", "drawing", "tilt", "contact"})
-    KEYED, NEEDED = frozenset({"size", "side"}), frozenset({"size"})
+    KEYED, NEEDED = frozenset({"size", "side", "compute"}), frozenset({"size"})
 
     def tree(self, scene):
         _solid = "z" in scene.sizes
@@ -36,6 +36,7 @@ class WaveTree:
             Branch("electron", self.WORD_NAMES["electron"], ("electron",), True, note=lambda _s: _none if not _s.comes else f"{_s.comes['energy']:g} eV, {SIDES[_s.comes['side']]}", told=self._motion),
             Branch("light", self.WORD_NAMES["light"], ("light",), True, note=lambda _s: _none if not _s.beam else f"{_s.beam['wavelength']:g} {_s.length}, {_s.beam['polarization']}", told=self._optics),
             Branch("mesh", self.WORD_NAMES["mesh"], ("mesh",), True, note=lambda _s: (say("by itself", "자동") if _s.most is None else f"{_s.most:g} {_s.length}") + (say(", cylindrical", ", 축 대칭") if _s.cylindrical else "")),
+            COMPUTE,
             Branch("finer", say("Finer cells", "더 촘촘한 곳"), ("refine",)),
             Branch("measured", self.WORD_NAMES["measure"], ("measure",), text=say("What is drawn against a sweep: h = sweep(\"height\", 2, 14, 13) in the script.", "sweep 에 대해 그릴 값. 훑을 수는 스크립트에 h = sweep(\"높이\", 2, 14, 13) 처럼 적습니다.")),
             Branch("result", say("Results", "결과"), params=("show", "colors", "most", "state", "above", "height", "depth", "graph", "cut", "surface", "levels", "mesh", "names", "seen")),
@@ -50,6 +51,7 @@ class WaveTree:
         _names = list(dict.fromkeys(_r.name for _r in scene.regions))
         _sides = list(SIDES)[:6 if _solid else 4]
         _of = {
+            "compute": compute,
             "unit": lambda: [Field("length", say("Length", "길이"), "choice", usual="µm", choices=["µm", "nm"], quoted=True)],
             "size": lambda: [_x, _y, _depth._replace(help=say("Empty: goes on without end along z", "비우면 z 로 끝없이 긴 구조"))],
             "ambient": lambda: [_material._replace(usual="air")],

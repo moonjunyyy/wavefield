@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 import pytest
-from m00nny_utils.simulator.trial import NoDisplay, display, on, use
+from m00nny_utils.simulator.trial import NoDisplay, display, emptied, on, use
 
 from wavefield.structure import EXAMPLES, Settings, StructureProgram
 
@@ -64,6 +64,7 @@ def user(w, until):
     w.event("node", "result", 0)
     w.event("field", "=show\npotential", 0)
     until(lambda: w.settings.show == "potential", "another picture")
+    emptied(w)
 
 
 if __name__ == "__main__":

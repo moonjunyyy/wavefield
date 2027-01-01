@@ -17,7 +17,7 @@
 - C++20 컴파일러와 CMake 3.18 이상. 기둥의 연립방정식, 그림의 파동 합, 창은 C++ 이고 처음 import 할 때 한 번 빌드된다.
 - 창을 띄우려면 시스템의 GTK 4 개발 패키지(4.10 이상): `libgtk-4-dev`(Debian · Ubuntu), `gtk4-devel`(Fedora), `brew install gtk4`(macOS). 없으면 `--picture` 와 `--sweep` 만 된다.
 - 그림(`--picture`)은 창이 없어도 OpenGL 로 그린다. Linux 에서는 EGL 이나 GL 라이브러리가 있어야 한다: `libegl1`(Debian · Ubuntu), `mesa-libEGL`(Fedora). macOS 는 시스템의 것을 쓴다. 없으면 `--sweep` 만 된다.
-- 카드에서 계산하려면 OpenCL 이나 CUDA 드라이버. 있으면 일이 클 때 알아서 쓴다.
+- 카드에서 계산하려면 OpenCL 이나 CUDA 드라이버. 고르지 않으면 CPU 에서 푼다.
 - [m00nny_utils](https://github.com/moonjunyyy/m00nny_utils) 가 연립방정식(`m00nny_utils.blocks`), 파동 합(`m00nny_utils.waves`), 시뮬레이터의 틀(`m00nny_utils.simulator`)을 맡는다. numpy, scipy 와 함께 의존성으로 적혀 있어 GitHub 에서 함께 받아진다.
 
 ## 설치
@@ -47,7 +47,7 @@ uv run python -m wavefield --help                                              #
 
 ## 창
 
-왼쪽이 모델 트리와 그 아래의 설정, 가운데가 결과, 오른쪽이 스크립트다. 구조 창에서는 트리에서 상자, 재료, 형상, 전압, 전자의 파동, 빛, 메시를 고르면 설정 칸이 나오고, 칸에 적은 것이 스크립트의 그 줄에 적힌다. + 는 새로 넣는 것이다. 스크립트를 직접 고쳐도 트리가 따라온다. 판은 제목을 끌어 다른 판의 가장자리나 가운데에 놓아 옮기고, 제목 줄의 단추로 창 안의 작은 창이나 따로 뜬 창으로 뗀다. 스크립트를 쓰는 법, 파일로 나누기(`import`, `place`), 조각(`# %%`)은 [m00nny_utils 의 창](https://github.com/moonjunyyy/m00nny_utils#창)에 있다. 그림 위의 단추는 무엇을 볼지다. 포인터를 대면 그 자리의 값이 단위와 함께 나온다. 판 사이의 경계는 끌어서 옮긴다.
+왼쪽이 모델 트리와 그 아래의 속성, 가운데가 결과, 오른쪽이 스크립트다. 구조 창에서는 트리에서 상자, 재료, 형상, 전압, 전자의 파동, 빛, 메시를 고르면 속성 칸이 나오고, 칸에 적은 것이 스크립트의 그 줄에 적힌다. + 는 새로 넣는 것이다. 스크립트를 직접 고쳐도 트리가 따라온다. 판은 제목을 끌어 다른 판의 가장자리나 가운데에 놓아 옮기고, 제목 줄의 ▾ 로 창 안의 작은 창이나 따로 뜬 창으로 뗀다. 스크립트를 쓰는 법, 파일로 나누기(`import`, `place`), 조각(`# %%`)은 [m00nny_utils 의 창](https://github.com/moonjunyyy/m00nny_utils#창)에 있다. 그림 위의 단추는 무엇을 볼지다. 포인터를 대면 그 자리의 값이 단위와 함께 나온다. 판 사이의 경계는 끌어서 옮긴다.
 
 ## 구조
 
@@ -74,6 +74,7 @@ side(left="mirror", right="mirror")
 | `side(left="mirror", ..)` | 접점이 없는 변: `open`(처음), `mirror`, `repeat` |
 | `mesh(칸, cylindrical=False)`, `refine(칸, x, y, z)` | 가장 큰 칸. 모서리는 알아서 촘촘해진다. `cylindrical` 이면 x 가 반지름이다 |
 | `sweep(이름, 어디부터, 어디까지, 몇 개)`, `measure("charge")` | 수를 바꿔 가며 푼 결과를 그래프로. [쓰는 법](https://github.com/moonjunyyy/m00nny_utils#값을-바꿔-가며-그래프로). 재는 것: `"field"` `"charge"` `"levels"` `"light"`, 또는 `lambda s:` 에서 `s.field(x, y)` `s.volts(x, y)` `s.charge("gate")` `s.levels[0]` `s.light.absorbed`. 모서리의 `"field"` 는 둥글기와 칸에 달렸으니 정한 자리의 `s.field` 가 견주기 좋다 |
+| `compute(precision="double", device="opencl")` | 이 스크립트를 풀 정밀도와 장치. 적지 않은 것은 설정 창을 따른다 |
 | `ambient(재료)` | 아무것도 없는 곳. 처음은 `air` |
 | 재료 | `gold` `metal` 같은 도체, `oxide` `silica` `nitride` `alumina` `hafnia` `silicon` `gaas` `cdse` `cds` `zns` `polymer` `cmc` `pvp` `water`, 또는 `material(유전율)` |
 
@@ -254,7 +255,7 @@ frequency 0.5
 
 ### 계산 자원
 
-- 프로세서의 벡터 명령어(AVX-512 · AVX2, 없으면 기본형)로 풀고, 그래픽카드가 있고 일이 크면 카드에서 푼다: 기둥의 연립방정식, 그림의 파동 합, 3차원의 빛, 소자의 전자 준위와 전위. 정하려면 창의 실행 → 계산하는 곳, `--device cuda`, `M00NNY_DEVICE`.
+- 프로세서의 벡터 명령어(AVX-512 · AVX2, 없으면 기본형)로 풀고, 고르면 카드에서 푼다: 기둥의 연립방정식, 그림의 파동 합, 3차원의 빛, 소자의 전자 준위와 전위. 편집 → 설정 → 계산, 스크립트의 `compute(device="cuda")`, `--device cuda`, `M00NNY_DEVICE` 로 고른다.
 - 3차원의 빛은 CPU 에서도 카드에서도 단정밀도로 푼다. 전위는 배정밀도라야 해서, 배정밀도가 없는 카드면 CPU 에서 푼다.
 - 여러 주파수는 GIL 이 꺼져 있으면 스레드로, 켜져 있으면 프로세스로 나눠 푼다.
 - 계산은 프로세서의 1/4 만 쓴다. 바꾸려면 `WAVEFIELD_WORKERS=8` 처럼 준다.
