@@ -281,6 +281,7 @@ PyMethodDef methods[] =
     {"solve",  solve,  METH_VARARGS, "(matrix, right, x, tolerance, most, floating, threads, device) -> (turns, what is left)"},
     {"light",  light,  METH_VARARGS, "(size, courant, keep, give, lose, drive, around, from, to, decay, push, wave_e, wave_h, each, turn, sums, threads, device) -> what is left: light.h."},
     {"cuda_ptx", (PyCFunction)m00nny::device::Device_cuda_ptx, METH_O, "The kernels, by CUDA's compiler alone; whether in 32 bits."},
+    {"metal_text", (PyCFunction)m00nny::device::Device_metal_text, METH_NOARGS, "The kernels as Metal is given them."},
     {"depth",  depth,  METH_VARARGS, "(x, y, points, starts, even, out, threads): how deep in the outlines each place is, below 0 outside."},
     {NULL, NULL, 0, NULL} /* sentinel */
 };

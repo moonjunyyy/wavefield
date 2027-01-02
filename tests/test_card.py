@@ -5,7 +5,8 @@ from m00nny_utils.util import devices
 from wavefield.native import native
 from wavefield.structure import Settings, StructureProgram
 
-CARDS = [_k for _k, (_name, *_) in devices.found().items() if _name]
+CARDS = [_k for _k in ("cuda", "mps", "opencl") if devices.found()[_k][0]]
+DOUBLES = bool(CARDS) and devices.found()[CARDS[0]][3]
 SCENES = {
     "absorbs, open": 'size(x=2, y=2, z=2)\nregion("bar", gold, x=(0.8, 1.2), y=(1, 1.4), z=(0.7, 1.3))\nlight(1.6)\nmesh(0.1)\n',
     "across": 'size(x=2, y=2, z=2)\nregion("bar", silicon, x=(0.8, 1.2), y=(1, 1.4), z=(0.7, 1.3))\nlight(1.6, polarization="s")\nmesh(0.1)\n',
@@ -57,6 +58,8 @@ def matrix(shape=(9, 12, 14), more=False, floating=False):
 @pytest.mark.parametrize("single", [False, True])
 @pytest.mark.parametrize("more", [False, True])
 def test_the_filter_of_the_levels(more, single):
+    if not single and not DOUBLES:
+        pytest.skip("it has no 64-bit numbers")
     _m = matrix(more=more)
     _a = np.random.default_rng(1).standard_normal((5, _m[3].size))
     _b = _a.copy()
@@ -65,7 +68,7 @@ def test_the_filter_of_the_levels(more, single):
     assert np.abs(_a - _b).max() < (1e-5 if single else 1e-12) * np.abs(_a).max()
 
 
-@pytest.mark.skipif(not CARDS, reason="no card here")
+@pytest.mark.skipif(not DOUBLES, reason="no card with 64-bit numbers here")
 @pytest.mark.parametrize("floating", [False, True])
 def test_the_potential(floating):
     _m = matrix(floating=floating)
